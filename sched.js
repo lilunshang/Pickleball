@@ -506,7 +506,7 @@
   }
 
   // ---------------- v4.44：月曆 ----------------
-  const courtLetter = (cid) => { const x = str(m.courtName(cid)).match(/([A-H])\s*(場|面)?$/); return x ? x[1] : str(m.courtName(cid)).slice(-2); };
+  const courtLetter = (cid) => { const n = str(m.courtName(cid)); const x = n.match(/([A-H]|\d+)\s*(號場|場|面)?$/); return x ? x[1] : n.slice(0, 2); };
   /** 這個據點這一天有可用日的時段 */
   function daySlots(slots, d) {
     return slots.filter((s) => str(s['星期']) === wd(d) && slotDates(s, S.month).some((o) => o.d === d));
