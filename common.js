@@ -11,6 +11,7 @@
   'use strict';
   const C = window.APP_CONFIG || {};
   const PB = (window.PB = { acts: {}, inputs: {} });
+  PB.GAME_FORM_AUTO = false; // v4.43（業主 11/30）：球敘一律不判斷成團（不顯示確認／撤回成團、成團檢查說明；課表不顯示「已成班」）
   const TZ = 'Asia/Taipei';
 
   // ================================================================
@@ -528,6 +529,8 @@
   /** v4.9：私人課程（包班、個人課）＝課程類型名稱含「個人課」或「包班」；與後端 isPrivateClass_、學員 OA isPrivate_ 相同 */
   m.isPrivate = (c) => !!c && /個人課|包班/.test(m.typeName(c['課程類型']));
   m.isCharter = (g) => !!g && /包場/.test(m.gameTypeName(g['球敘類型'])); // v4.14：包場球敘（不公開）
+  m.cashOk = (g) => !!g && m.gameType(g['球敘類型']).host !== false && !m.isCharter(g); // v4.43：有場主的球敘才可現場付現金
+  m.isCashPay = (r) => !!r && str(r['報名類型']) === '球敘' && str(r['付款選擇']) === '現場現金'; // v4.43：學員選現場付現金（學員 OA v4.52）
   m.specName = (id) => { const s = PB.get('0_專項', id); return s ? str(s['專項名稱']) : ''; };
   m.cls = (c) => {
     if (typeof c === 'string') c = PB.get('2_課程班級', c);

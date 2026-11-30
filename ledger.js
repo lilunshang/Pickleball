@@ -80,7 +80,7 @@
     const name = m.stuName(e.r['學員']) + (e.payer && e.payer !== str(e.r['學員']) ? '（' + m.stuName(e.payer) + ' 付）' : '');
     const amt = e.status === '未付' ? money(e.left) : e.status === '部分付款' ? '還差 ' + money(e.left) : e.status === '已退款' || e.status === '待退款' ? '退 ' + money(Math.abs(e.refund)) : e.status === '轉抵用金' ? '轉 ' + money(Math.abs(e.credit)) : e.net > 0 ? money(e.net) : '';
     return '<div class="row click" data-act="ledgerOpen" data-id="' + esc(e.sid) + '"><div class="when">' + esc(dShort(e.when)) + '<small>' + esc(e.isClass ? '課程' : '球敘') + '</small></div>' +
-      '<div class="main-c"><div class="t">' + esc(name) + ' ' + badge(e.status) + (e.odd ? ' <span class="badge bad">已退款但報名沒取消</span>' : '') + (amt ? ' <span class="num">' + esc(amt) + '</span>' : '') + '</div>' +
+      '<div class="main-c"><div class="t">' + esc(name) + ' ' + badge(e.status) + (e.odd ? ' <span class="badge bad">已退款但報名沒取消</span>' : '') + (e.left > 0 && m.isCashPay(e.r) ? ' <span class="badge warn">現場付現金</span>' : '') /* v4.43 */ + (amt ? ' <span class="num">' + esc(amt) + '</span>' : '') + '</div>' +
       '<div class="s">' + esc([m.sigTarget(e.r), m.venueName(e.venue), '應收 ' + money(e.due), e.net ? '已收 ' + money(e.net) : ''].filter(Boolean).join('・')) + '</div></div></div>';
   }
 

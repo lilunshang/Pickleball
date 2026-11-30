@@ -330,6 +330,28 @@
     },
   });
   /**
+   * v4.43（業主 11/30）：學員選現場付現金、球敘已結束、場主沒登錄收款（還有未收）→ 客服問場主／學員
+   * 只看結束後 60 天內的球敘；補登用「收款」（付款方式選現金、經手人填場主），確定沒來／不收就從學員頁取消或作廢
+   */
+  const gameEndedMs = (g) => { const d = day(g['日期']); return d ? new Date(d.replace(/-/g, '/') + ' ' + (str(g['結束時間']).slice(0, 5) || '23:59')).getTime() : 0; };
+  q({
+    id: 'cashMiss', title: '現場付現金・場主沒登錄收款', hint: '學員選了現場付現金，球敘結束後還沒有收款紀錄。先問場主有沒有收到：有收到 → 請場主在收班回報補登，或按「收款」幫他登錄（付款方式選現金）；學員沒來或沒收到 → 聯絡學員',
+    items: () => PB.rows('2_報名').filter((r) => {
+      if (str(r['報名狀態']) !== '已報名' || !m.isCashPay(r)) return false;
+      const g = PB.get('2_球敘場次', r['球敘']);
+      if (!g || str(g['狀態']) === '取消') return false;
+      const end = gameEndedMs(g);
+      return end && end < Date.now() && Date.now() - end < 60 * 86400000 && m.sigPay(r['報名ID']).left > 0;
+    }),
+    row: (r) => {
+      const p = m.sigPay(r['報名ID']);
+      const s = PB.get('1_學員', r['學員']);
+      const g = PB.get('2_球敘場次', r['球敘']);
+      const host = g ? PB.rows('2_場主排班').filter((h) => str(h['球敘']) === str(g['球敘ID'])).map((h) => m.staffName(h['人員'])).filter(Boolean).join('、') : '';
+      return row({ t: esc(m.stuName(r['學員'])) + ' <span class="num">未收 ' + money(p.left) + '</span>', s: esc(m.sigTarget(r) + (host ? '・場主 ' + host : '') + (str(r['簽到時間']) ? '・有簽到' : '・沒簽到')), r: ui.tel(m.phone(s)) + btn('收款', 'payAdd', { id: (p.recs.find((x) => m.rec(x['應收ID']).left > 0) || {})['應收ID'] || '' }, 'pri') });
+    },
+  });
+  /**
    * v4.3（11/3）：收通知的人沒加好友 → 列出來給客服私訊／打電話
    * 收通知的人＝學員 OA recipientOf_：本人有 LINE → 本人；沒有 → 有 LINE 的家長（管理人）
    * 遞補後還沒付款的排最前（不知道自己遞補上，期限一到就被釋出）
@@ -416,6 +438,7 @@
     unformed: { tier: 'today', owner: '行政客服', key: (r) => r['報名ID'] },
     singleOwe: { tier: 'today', owner: '行政客服', key: (r) => r['報名ID'] },
     owe: { tier: 'today', owner: '行政客服', key: (r) => r['報名ID'] },
+    cashMiss: { tier: 'today', owner: '行政客服', key: (r) => r['報名ID'] }, // v4.43
     friend: { tier: (r) => (promotedUnpaid(r) ? 'today' : 'week'), owner: '行政客服', key: (r) => r['報名ID'] },
     payMiss: { tier: 'today', owner: '行政客服', key: (p) => p['收款ID'] },
     decide: { tier: 'today', owner: '行政客服', key: (x) => x.c['班級ID'] },
@@ -440,7 +463,7 @@
     journal: { tier: 'later', owner: '行政客服', key: (s) => s['場次ID'] },
   };
   // 今天這一層的排序：會影響學員的在前
-  const TODAY_ORDER = ['friend', 'owe', 'singleOwe', 'unformed', 'hostCover', 'payMiss', 'decide', 'singleLate', 'task', 'draft', 'avail', 'health'];
+  const TODAY_ORDER = ['friend', 'owe', 'cashMiss', 'singleOwe', 'unformed', 'hostCover', 'payMiss', 'decide', 'singleLate', 'task', 'draft', 'avail', 'health'];
   Q.forEach((d) => Object.assign(d, QMETA[d.id] || { tier: 'week', owner: '行政客服' }));
   const WHO = [['行政客服', '行政客服'], ['主理人', '主理人'], ['管理層', '管理層'], ['all', '全部']];
   const defaultWho = () => (PB.ws.indexOf('管理層') >= 0 ? 'all' : '行政客服');
@@ -807,7 +830,7 @@
       b.push(btn('取消', 'sigCancel', { id: r['報名ID'] }, 'bad'));
     }
     const extra = [num(r['租拍數']) ? (str(r['報名類型']) === '課程' ? '🏓 借球拍 ' : '🏓 租拍 ') + num(r['租拍數']) + ' 支' : '', str(r['報名時間']) ? '報名 ' + fmtDT(r['報名時間']) : '', str(r['代報名人']) ? m.stuName(r['代報名人']) + ' 代報' : '', str(r['來源代碼']) ? '來源 ' + r['來源代碼'] : '', str(r['取消原因']) ? '取消：' + r['取消原因'] + (str(r['學員取消原因']) ? '（' + r['學員取消原因'] + '）' : '') : '', ctx === 'game' && str(r['簽到時間']) ? '已簽到 ' + str(r['簽到時間']).slice(11, 16) : '', st === '已報名' && str(r['付款期限']) && p.left > 0 ? '付款期限 ' + fmtDT(r['付款期限']) : ''].filter(Boolean).join('・');
-    return row({ act: 'openStu', id: r['學員'], t: esc(m.stuName(r['學員'])) + (st !== '已報名' ? ' ' + m.sigBadge(st) : '') + ' ' + (st === '候補' ? '' : m.payBadge(p.status)) + (r['是否新人'] === true ? ' <span class="badge brand">新人</span>' : ''), s: (m.phone(s) ? esc(m.phone(s)) + '・' : '') + esc(extra), r: b.join('') });
+    return row({ act: 'openStu', id: r['學員'], t: esc(m.stuName(r['學員'])) + (st !== '已報名' ? ' ' + m.sigBadge(st) : '') + ' ' + (st === '候補' ? '' : m.payBadge(p.status)) + (m.isCashPay(r) && p.left > 0 ? ' <span class="badge warn">現場付現金</span>' : '') + (r['是否新人'] === true ? ' <span class="badge brand">新人</span>' : ''), s: (m.phone(s) ? esc(m.phone(s)) + '・' : '') + esc(extra), r: b.join('') });
   }
 
   A.classNew = () => ui.form('2_課程班級', { onSaved: (id) => id && openClass(id) });
@@ -1594,6 +1617,9 @@
     const clsRkOff = (cid) => { const v = PB.get('1_據點', (PB.get('2_課程班級', cid) || {})['據點']) || {}; return str(v['可租球拍數']) !== '' && num(v['可租球拍數']) === 0; };
     if (rkOn && type === '課程') { if (!clsRkOff(target)) fields.push({ k: 'rackets', label: '借球拍（課程免費）', t: 'enum', opts: ['0', '1'], value: '0', hint: '課程本身提供球拍，不收費；每人 1 支，和同時段球敘共用據點庫存' }); }
     else if (rkOn && (type === '球敘' ? !rkOff(target) : !type)) fields.push({ k: 'rackets', label: '球拍（支）', t: 'enum', opts: ['0', '1', '2', '3', '4'], value: '0', hint: '球敘：每支每場依系統設定（預設 NT$50），費用併入報名的應收。課程：免費，只能選 0 或 1。同時段共用據點庫存' });
+    // v4.43：有場主的球敘可選現場付現金（場主當天收款登錄）
+    const cashCol = (PB.db.cols['2_報名'] || []).indexOf('付款選擇') >= 0;
+    if (cashCol && type === '球敘' && m.cashOk(PB.get('2_球敘場次', target))) fields.push({ k: 'pay', label: '付款方式', t: 'enum', opts: ['線上轉帳', '現場付現金'], value: '線上轉帳', chips: true, hint: '現場付現金：沒有付款期限、不會逾期取消，當天交給場主' });
     if (isMgmt()) fields.push({ k: 'force', label: '額滿也直接報名（超收，管理層）', t: 'bool' });
     const v = await ui.ask('後台報名' + (target ? '：' + m.sigTarget({ 報名類型: type, 班級: target, 球敘: target }) : '：' + m.stuName(d.stu)), '學員真的不會操作才代建；報名後系統會建立應收並推播付款資訊。', { fields: fields, ok: '報名' });
     if (!v) return;
@@ -1616,7 +1642,7 @@
     const stu = d.stu || v.stu;
     if (!stu || stu.charAt(0) === '?') return ui.toast('請從清單選學員', 'bad');
     const rackets = Number(v.rackets) || 0; // v4.22：課程也送（後端檢查課程最多 1 支）
-    PB.run('signupNew', { type: type, target: target, studentIds: [stu], court: court, force: v.force === true, rackets: rackets });
+    PB.run('signupNew', { type: type, target: target, studentIds: [stu], court: court, force: v.force === true, rackets: rackets, cash: v.pay === '現場付現金' });
   };
   function openTargets() {
     const t = today();
@@ -2056,7 +2082,7 @@
     if (can && ['取消', '已結束'].indexOf(x.st) < 0 && day(g['日期']) >= t && !x.cancelPending) acts.push(ui.btn(x.st === '草稿' ? '取消草稿' : '取消球敘', 'gameCancel', { id: id }, 'bad'));
     // v4.32（11/24 Imperfect）：自己判斷成團，不必等開始前 24 小時的自動檢查
     const formCol = (PB.db.cols['2_球敘場次'] || []).indexOf('成團檢查時間') >= 0;
-    if (formCol && ['開放報名', '已額滿'].indexOf(x.st) >= 0 && !str(g['取消請求時間']) && !m.isCharter(g)) {
+    if (PB.GAME_FORM_AUTO && formCol && ['開放報名', '已額滿'].indexOf(x.st) >= 0 && !str(g['取消請求時間']) && !m.isCharter(g)) { // v4.43：業主 11/30 球敘不判斷成團 → 不顯示確認／撤回成團
       if (!str(g['成團檢查時間']) && day(g['日期']) >= t) acts.push(ui.btn('確認成團', 'gameForm', { id: id }, 'pri'));
       else if (str(g['成團檢查時間']) && gameStartMs(g) - Date.now() > 24 * 3600000) acts.push(ui.btn('撤回成團', 'gameFormUndo', { id: id }, 'ghost'));
     }
@@ -2072,11 +2098,12 @@
       ['狀態', m.gameBadge(x.st, g) + (x.cancelPending ? ' <span class="badge info">取消處理中：系統正在通知學員</span>' : '')],
       ['時間', esc(fmtD(g['日期']) + ' ' + m.hm(g['開始時間'], g['結束時間']))],
       ['地點', esc(m.venueName(g['據點']) + '・' + x.courts.map((c) => c.name).join('、'))],
+      x.active.some((r) => m.isCashPay(r) && m.sigPay(r['報名ID']).left > 0) ? ['現場付現金', (() => { const cs = x.active.filter((r) => m.isCashPay(r) && m.sigPay(r['報名ID']).left > 0); return cs.length + ' 人・未收 ' + money(cs.reduce((t, r) => t + m.sigPay(r['報名ID']).left, 0)) + ' <span class="mut">（場主當天收款登錄）</span>'; })()] : null, // v4.43
       ['類型', esc(m.gameKind(g)) + (m.gameType(g['球敘類型']).legacy || m.gameType(g['球敘類型']).unknown ? ' <span class="badge warn" title="0_球敘類型 找不到這個值；特助執行 migrateGameTypes() 後會換成新類型">舊類型</span>' : '')], // v3.6
       ['程度', lv ? esc(lv) + (m.gameType(g['球敘類型']).rule === '分級' ? ' <span class="mut">（分級：依程度擋，往上相容）</span>' : ' <span class="mut">（建議，不擋報名）</span>') : '<span class="mut">不指定</span>'], // v4.1
       ['費用', str(g['費用']) !== '' ? esc(money(g['費用']) + '／人') : '<span class="badge bad">未填（不能開放報名）</span>'],
       ...(x.rackets !== null ? [['球拍租借', esc('已報名的人租 ' + x.rackets + ' 支') + (x.racketStock !== null ? esc('・據點庫存 ' + x.racketStock + ' 支（同時段共用）') : '')]] : []), // v3.0
-      ['成團', str(g['成團檢查時間']) && !str(g['取消請求時間']) ? '<span class="badge ok">已成團</span> ' + esc('確認時間 ' + fmtDT(g['成團檢查時間'])) : str(g['成團檢查時間']) ? esc('已檢查 ' + fmtDT(g['成團檢查時間'])) : ['開放報名', '已額滿'].indexOf(x.st) >= 0 ? '<span class="mut">開始前 24 小時依已付款人數檢查（每面 ' + esc(String(m.gameType(g['球敘類型']).min || 6)) + ' 人；不足先合併面數，仍不足就取消）</span>' : '<span class="mut">—</span>'], // v3.7
+      PB.GAME_FORM_AUTO ? ['成團', str(g['成團檢查時間']) && !str(g['取消請求時間']) ? '<span class="badge ok">已成團</span> ' + esc('確認時間 ' + fmtDT(g['成團檢查時間'])) : str(g['成團檢查時間']) ? esc('已檢查 ' + fmtDT(g['成團檢查時間'])) : ['開放報名', '已額滿'].indexOf(x.st) >= 0 ? '<span class="mut">開始前 24 小時依已付款人數檢查（每面 ' + esc(String(m.gameType(g['球敘類型']).min || 6)) + ' 人；不足先合併面數，仍不足就取消）</span>' : '<span class="mut">—</span>'] : null, // v3.7；v4.43 不判斷成團時不顯示
       ['名額', esc('已報名 ' + x.active.length + '／上限 ' + x.limit + '・剩 ' + x.left) + (x.walkin.length ? ' <span class="badge warn">現場待確認 ' + x.walkin.length + '</span>' : '') + (x.checked ? ' <span class="badge ok">簽到 ' + x.checked + '</span>' : '')],
       ['場主', hostCell(g, x, can && ['草稿', '開放報名', '已額滿'].indexOf(x.st) >= 0 && day(g['日期']) >= t)],
       ['計分', esc((str(g['每場分數']) || '15') + ' 分' + (g['需贏2分'] === false ? '・不需贏 2 分' : ''))],

@@ -42,7 +42,7 @@
     if (st === '取消') return OFF;
     if (st === '草稿') return '草稿';
     if (st === '已結束' || day(g['日期']) < today()) return '已結束';
-    if (str(g['成團檢查時間'])) return '已成班';
+    if (PB.GAME_FORM_AUTO && str(g['成團檢查時間'])) return '已成班'; // v4.43：不判斷成團時一律「招生中」
     return '招生中';
   }
   /** 期制班整期狀態 */
