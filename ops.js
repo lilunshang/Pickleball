@@ -443,11 +443,20 @@
     items: () => m.coach0List(),
     row: (s) => row({ act: 'openSes', id: s['場次ID'], when: fmtD(s['日期']).replace(/（.）/, '') + '<small>' + esc(m.hm(s['開始時間'])) + '</small>',
       t: esc(m.venueName(s['據點']) + '・' + m.classLabel(PB.get('2_課程班級', s['班級']))),
-      s: esc(['教練 ' + (m.staffName(s['授課教練']) || '未定'), '教練費 ' + money(s['教練費']), str(s['場次狀態']) === '已完成' ? '教練已確認上課' : '教練沒有確認上課'].join('・')),
+      s: esc(['教練 ' + (m.staffName(s['授課教練']) || '未定'), (PB.db.cols['2_上課場次'] || []).indexOf('教練費') >= 0 ? '教練費 ' + money(s['教練費']) : '', str(s['場次狀態']) === '已完成' ? '教練已確認上課' : '教練沒有確認上課'].filter(Boolean).join('・')), // v4.47：營運工作台沒有教練費欄就不顯示
       r: btn('確認教練費', 'coach0Confirm', { id: s['場次ID'] }, 'pri') }),
   });
+  // v4.47（Imperfect 11/30）：場主沒簽到（月結只付有簽到的排班）— 11/1 起、球敘已開始、沒取消、學校場地、同場主同據點同一天沒有其他已簽到的排班
+  q({
+    id: 'hostSign', title: '場主沒簽到（月結前補登）', hint: '場主沒在場主 OA 按「我已到場」，月結就不會付這場場主費。確認他有到 →「補登到場」；沒到 →「沒到」（不付）。球館場地本來就沒有場主費，不列',
+    items: () => m.hostSignList(),
+    row: (x) => row({ act: 'openGame', id: x.g['球敘ID'], when: fmtD(x.g['日期']).replace(/（.）/, '') + '<small>' + esc(m.hm(x.g['開始時間'])) + '</small>',
+      t: esc(m.staffName(x.d['人員']) + '・' + str(x.g['球敘名稱'])), s: esc('沒有簽到'),
+      r: btn('補登到場', 'hostSignIn', { duty: x.d['排班ID'] }, 'pri') + btn('沒到', 'hostSignNo', { duty: x.d['排班ID'] }, 'ghost') }),
+  });
   const QMETA = {
-    coach0: { tier: 'week', owner: '行政客服', key: (s) => s['場次ID'] }, // v4.46
+    hostSign: { tier: () => (new Date().getDate() <= 10 || new Date().getDate() >= 25 ? 'today' : 'week'), owner: '行政客服', key: (x) => x.d['排班ID'] }, // v4.47：月底月初放「今天」
+    coach0: { tier: () => (new Date().getDate() <= 10 || new Date().getDate() >= 25 ? 'today' : 'week'), owner: '行政客服', key: (s) => s['場次ID'] }, // v4.46
     hostCover: { tier: (x) => tierSoon(x.k), owner: '行政客服', key: (x) => str(x.g['球敘ID']) + '-' + x.orig },
     coachCover: { tier: (x) => tierSoon(x.k), owner: '行政客服', key: (x) => str(x.s['場次ID']) + '-' + x.orig },
     unformed: { tier: 'today', owner: '行政客服', key: (r) => r['報名ID'] },
@@ -872,7 +881,7 @@
       return PB.run('classAction', { id: d.id, action: '確認成班' }, { confirm: { title: '提早確認成班：' + m.singleLabel(c), text: '已付 ' + x.paid + ' 人（門檻 ' + x.min + '、上限 ' + x.limit + '）。<br>一般情況系統會在 ' + esc(fmtDT(x.decideAt)) + ' 自動判斷；提早確認只用在例外狀況。<br>確認後學員與教練會收到開課通知，之後取消不退費。', ok: '確認成班' } });
     }
     if (x.single && d.a === '未成班') {
-      return PB.run('classAction', { id: d.id, action: '未成班' }, { confirm: { title: '未成班：' + m.singleLabel(c), text: '這堂取消；已付學員會在 LINE 收到「改報其他堂／課程抵用金／退款」，3 天未回覆轉抵用金。', danger: true, ok: '設為未成班' } });
+      return PB.run('classAction', { id: d.id, action: '未成班' }, { guard: [{ kind: 'class', id: d.id }], confirm: { title: '未成班：' + m.singleLabel(c), text: '這堂取消；已付學員會在 LINE 收到「改報其他堂／課程抵用金／退款」，3 天未回覆轉抵用金。', danger: true, ok: '設為未成班' } });
     }
     // v4.32：決定日之前、或已付人數未達門檻也能按，先把狀況講清楚
     const early = !x.single && x.decide && today() < x.decide ? '<div class="note warn" style="margin-bottom:8px">還沒到決定日 ' + esc(fmtD(x.decide)) + '：提早' + (d.a === '未成班' ? '決定不開' : '確認成班') + '。</div>' : '';
@@ -881,7 +890,7 @@
       return PB.run('classAction', { id: d.id, action: '確認成班' }, { confirm: { title: '確認成班：' + m.classLabel(c), text: early + short + '已付首堂 ' + x.paid + ' 人（門檻 ' + x.min + '、上限 ' + x.limit + '）。<br>系統會開尾款、入帳堂數、把彈性場地轉成球敘草稿，並通知學員開課。還沒額滿時學員仍可報名到上限（付全額）。<br><b>請先確認開課日期、教練、場地都已定案。</b>', ok: '確認成班' } });
     }
     if (d.a === '未成班') {
-      return PB.run('classAction', { id: d.id, action: '未成班' }, { confirm: { title: '未成班：' + m.classLabel(c), text: early + '場次全部取消、場地轉成球敘草稿；已付學員會在 LINE 收到「順延／轉班／退款」三選項。', danger: true, ok: '設為未成班' } });
+      return PB.run('classAction', { id: d.id, action: '未成班' }, { guard: [{ kind: 'class', id: d.id }], confirm: { title: '未成班：' + m.classLabel(c), text: early + '場次全部取消、場地轉成球敘草稿；已付學員會在 LINE 收到「順延／轉班／退款」三選項。', danger: true, ok: '設為未成班' } });
     }
     // v3.5：確定開課 → 改回籌備中／取消開課（取消開課＝開班動作「未成班」）
     if (d.a === '改回籌備中') {
@@ -890,7 +899,7 @@
     if (d.a === '取消開課') {
       const txt = x.single ? '這一堂取消；已付學員會在 LINE 收到「改報其他堂／課程抵用金／退款」，3 天未回覆轉抵用金。教練會收到通知。'
         : '這一期不開了：<ul style="margin:6px 0 0;padding-left:18px"><li>場次全部取消、場地轉成球敘草稿</li><li>還沒付的尾款作廢、已入帳的堂數沖回</li><li>已付款的學員在 LINE 選「順延／轉班／退款」；沒付款的報名直接取消</li><li>學員與教練會收到「課程取消」通知</li></ul>';
-      return PB.run('classAction', { id: d.id, action: '未成班' }, { confirm: { title: '取消開課：' + (x.single ? m.singleLabel(c) : m.classLabel(c)), text: txt, danger: true, ok: '取消開課' } });
+      return PB.run('classAction', { id: d.id, action: '未成班' }, { guard: [{ kind: 'class', id: d.id }], confirm: { title: '取消開課：' + (x.single ? m.singleLabel(c) : m.classLabel(c)), text: txt, danger: true, ok: '取消開課' } });
     }
     const v = await ui.ask('順延：' + m.classLabel(c), '最多順延 1 次；已報名的學員自動帶到新日期並收到通知。', { fields: [{ k: 'date', label: '順延到', t: 'date', req: true, hint: '要是上課時段的「可用」日' }], ok: '順延' });
     if (v) PB.run('classAction', { id: d.id, action: '順延', date: v.date });
@@ -1774,15 +1783,31 @@
   A.coach0Confirm = async (d) => {
     const s = PB.get('2_上課場次', d.id);
     if (!s) return null;
-    const v = await ui.ask('確認教練費：' + m.sesLabel(s), '這堂開課時 0 人、教練也沒登記現場報名。問過教練後選擇：<br>照付＝付目前的教練費 ' + esc(money(s['教練費'])) + '；改金額＝填實際要付的；不付＝0（例如教練沒去）。<br>確認後月結才會結這堂。', {
+    const hasFee = (PB.db.cols['2_上課場次'] || []).indexOf('教練費') >= 0; // v4.47：營運工作台沒有教練費欄（成本只給管理層）→「照付」由伺服器照原本的教練費
+    const v = await ui.ask('確認教練費：' + m.sesLabel(s), '這堂開課時 0 人、教練也沒登記現場報名。問過教練後選擇：<br>照付＝付這堂原本排的教練費' + (hasFee ? ' ' + esc(money(s['教練費'])) : '') + '；改金額＝填實際要付的；不付＝0（例如教練沒去）。<br>確認後月結才會結這堂。', {
       fields: [
         { k: 'mode', label: '教練費', t: 'enum', opts: ['照付', '改金額', '不付'], value: '照付', chips: true },
-        { k: 'fee', label: '金額（選改金額才用）', t: 'num', value: num(s['教練費']) },
+        { k: 'fee', label: '金額（選改金額才用）', t: 'num', value: hasFee ? num(s['教練費']) : '' },
         { k: 'note', label: '說明', t: 'text', hint: '例：教練有到場、等了 30 分鐘沒人來' },
       ], ok: '確認' });
     if (!v) return null;
-    const fee = v.mode === '不付' ? 0 : v.mode === '改金額' ? num(v.fee) : num(s['教練費']);
-    return PB.run('coachFeeConfirm', { id: d.id, fee: fee, note: v.note || '' });
+    if (v.mode === '改金額' && (v.fee === '' || v.fee === null || v.fee === undefined)) return ui.toast('請填金額', 'bad');
+    return PB.run('coachFeeConfirm', { id: d.id, mode: v.mode, fee: v.mode === '改金額' ? num(v.fee) : undefined, note: v.note || '' });
+  };
+  // v4.47（Imperfect 11/30）：場主沒簽到 → 補登到場／沒到
+  A.hostSignIn = async (d) => {
+    const du = PB.get('2_場主排班', d.duty);
+    if (!du) return null;
+    const v = await ui.ask('補登到場：' + m.staffName(du['人員']), '確認場主當天有到場後再補登（簽到時間記球敘開始時間）。補登後月結會算這場場主費。', { fields: [{ k: 'note', label: '說明', t: 'text', hint: '例：場主說忘了按、主理人確認有到' }], ok: '補登到場' });
+    if (!v) return null;
+    return PB.run('hostSignFix', { duty: d.duty, mode: 'in', note: v.note || '' });
+  };
+  A.hostSignNo = async (d) => {
+    const du = PB.get('2_場主排班', d.duty);
+    if (!du) return null;
+    const v = await ui.ask('場主沒到：' + m.staffName(du['人員']), '這場不付場主費，之後也不再列在這裡。', { fields: [{ k: 'note', label: '原因', t: 'text', req: true }], danger: true, ok: '確認沒到' });
+    if (!v) return null;
+    return PB.run('hostSignFix', { duty: d.duty, mode: 'no', note: v.note || '' });
   };
   A.handConfirmChecked = () => {
     const ids = checked('hand');
@@ -2338,7 +2363,7 @@
   };
   A.gameCancel = (d) => {
     const x = m.game(d.id);
-    return PB.run('gameCancel', { id: d.id }, { confirm: { title: x.st === '草稿' ? '取消草稿' : '取消球敘', text: x.st === '草稿' ? '草稿直接取消。' : '已報名 ' + x.active.length + ' 人、候補 ' + x.wait.length + ' 人都會收到取消通知；已付款的學員可以在 LINE 選改報其他球敘／課程抵用金／退款（3 天未選自動轉抵用金）；場主也會收到通知。', danger: true, ok: '確定取消' } });
+    return PB.run('gameCancel', { id: d.id }, { guard: [{ kind: 'game', id: d.id }], confirm: { title: x.st === '草稿' ? '取消草稿' : '取消球敘', text: x.st === '草稿' ? '草稿直接取消。' : '已報名 ' + x.active.length + ' 人、候補 ' + x.wait.length + ' 人都會收到取消通知；已付款的學員可以在 LINE 選改報其他球敘／課程抵用金／退款（3 天未選自動轉抵用金）；場主也會收到通知。', danger: true, ok: '確定取消' } });
   };
   A.gameDelete = (d) => PB.run('gameDelete', { id: d.id }, { confirm: { title: '刪除草稿', text: '刪除後無法復原。', danger: true, ok: '刪除' } }).then((r) => r && ui.closeSheet());
 

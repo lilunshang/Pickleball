@@ -447,11 +447,11 @@
     const list = (showAll ? all : all.filter((s) => str(s['狀態']) === '試算中')).sort((a, b) => byKey(str(a['結算類型']) + m.staffName(a['人員']), str(b['結算類型']) + m.staffName(b['人員'])));
     const tot = (st) => sum(list.filter((s) => !st || str(s['狀態']) === st), (s) => num(s['計算金額']) + num(s['調整金額']));
     const rows = list.map((s) => '<tr class="click" data-act="settleOpen" data-id="' + esc(s['結算ID']) + '"><td data-stop><input type="checkbox" data-q="settle" value="' + esc(s['結算ID']) + '"></td><td>' + esc(m.staffName(s['人員'])) + '</td><td>' + esc(s['結算類型']) + '</td><td class="num">' + money(s['計算金額']) + '</td><td class="num">' + (num(s['調整金額']) ? money(s['調整金額']) : '') + '</td><td class="num"><b>' + money(num(s['計算金額']) + num(s['調整金額'])) + '</b></td><td><span class="badge ' + ({ 試算中: 'warn', 待付款: 'info', 已付款: 'ok' }[str(s['狀態'])] || '') + '">' + esc(s['狀態']) + '</span>' + (day(s['付款日期']) ? ' <span class="mut">' + fmtD(s['付款日期']) + '</span>' : '') + '</td><td class="mut" style="white-space:normal">' + esc(s['調整原因']) + '</td></tr>').join('');
-    return '<div class="acts">' + btn('勾選的送出付款', 'settleTo', { to: '待付款' }, 'pri') + btn('去付款（可和分潤、支出一起匯）', 'param2', { k: 'tab', v: '付款' }) + btn('退回試算', 'settleTo', { to: '試算中' }, 'ghost') + '</div>' +
+    return '<div class="acts">' + btn('勾選的送出付款', 'settleTo', { to: '待付款' }, 'pri') + btn('重新計算試算中', 'settleRecalc', { month: mon }, 'ghost') + // v4.47 btn('去付款（可和分潤、支出一起匯）', 'param2', { k: 'tab', v: '付款' }) + btn('退回試算', 'settleTo', { to: '試算中' }, 'ghost') + '</div>' +
       '<div class="chips" style="margin-bottom:10px"><button class="chip' + (showAll ? '' : ' on') + '" data-act="param2" data-k="all" data-v="">試算中<span class="c">' + (all.length - sent) + '</span></button><button class="chip' + (showAll ? ' on' : '') + '" data-act="param2" data-k="all" data-v="1">全部（含已送出 ' + sent + '）</button></div>' +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th></th><th>人員</th><th>類型</th><th class="num">計算</th><th class="num">調整</th><th class="num">應付</th><th>狀態</th><th>調整原因</th></tr></thead><tbody>' + (rows || '<tr><td colspan="8" class="mut">' + (sent && !showAll ? '這個月的結算單都已送出，在「付款」頁付款；付完會出現在「付款紀錄」' : '這個月沒有結算單（每月 1 日 06:00 由系統產生上個月的試算）') + '</td></tr>') +
       '</tbody><tfoot><tr><td></td><td colspan="4">合計（試算中 ' + money(tot('試算中')) + '・待付款 ' + money(tot('待付款')) + '）</td><td class="num">' + money(tot()) + '</td><td colspan="2"></td></tr></tfoot></table></div>' +
-      '<p class="mut" style="font-size:.8rem">試算中可以調整金額；送出付款後不能再改。改了場次的教練費／場主費後，請在管理 GAS 執行 f01Recalc() 重算。</p>';
+      '<p class="mut" style="font-size:.8rem">試算中可以調整金額；送出付款後不能再改。改了場次的教練費／場主費後，按「重新計算試算中」。每月 1～10 日 09:00 會自動補結 1 日之後才補簽到、補確認上課的項目。</p>';
   }
   A.settleTo = async (d) => {
     const ids = checked('settle');
@@ -474,10 +474,16 @@
         const g = PB.get('2_球敘場次', x['球敘']);
         return '<tr><td>' + esc(g ? fmtD(g['日期']) + ' ' + m.hm(g['開始時間'], g['結束時間']) : '') + '</td><td>' + esc(g ? m.venueName(g['據點']) + '・' + m.gameLabel(g) : '') + '</td><td class="num">' + money(x['場主費']) + '</td></tr>';
       }).join('');
-      return '<div class="acts">' + (str(s['狀態']) === '試算中' ? ui.btn('調整金額', 'settleEdit', { id: d.id }, 'pri') : '') + '</div>' +
+      return '<div class="acts">' + (str(s['狀態']) === '試算中' ? ui.btn('調整金額', 'settleEdit', { id: d.id }, 'pri') + ui.btn('重新計算', 'settleRecalc', { id: d.id }, 'ghost') : '') + '</div>' + // v4.47
         '<dl class="kv"><dt>狀態</dt><dd>' + esc(s['狀態']) + (day(s['付款日期']) ? '（' + fmtD(s['付款日期']) + ' 付款）' : '') + '</dd><dt>計算金額</dt><dd>' + money(s['計算金額']) + '</dd><dt>調整</dt><dd>' + money(s['調整金額']) + ' ' + esc(s['調整原因']) + '</dd><dt>應付</dt><dd><b>' + money(num(s['計算金額']) + num(s['調整金額'])) + '</b></dd></dl>' +
         sec('明細', items.length + ' 筆') + '<div class="tbl-wrap"><table class="tbl"><tbody>' + (rows || '<tr><td class="mut">沒有明細</td></tr>') + '</tbody></table></div>';
     }, 'settle');
+  };
+  // v4.47：改了場次教練費／排班場主費後，依明細重新計算 計算金額（只動試算中；不用到管理 GAS 執行 f01Recalc）
+  A.settleRecalc = (d) => {
+    const ids = d.id ? [d.id] : PB.rows('3_人員費用結算').filter((s) => str(s['狀態']) === '試算中' && (!d.month || str(s['月份']) === d.month)).map((s) => str(s['結算ID']));
+    if (!ids.length) return ui.toast('沒有試算中的結算單');
+    return PB.run('settleRecalc', { ids: ids });
   };
   A.settleEdit = (d) => ui.form('3_人員費用結算', { id: d.id, title: '調整金額' });
 

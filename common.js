@@ -551,6 +551,24 @@
   m.isPrivate = (c) => !!c && /個人課|包班/.test(m.typeName(c['課程類型']));
   m.isCharter = (g) => !!g && /包場/.test(m.gameTypeName(g['球敘類型'])); // v4.14：包場球敘（不公開）
   m.cashOk = (g) => !!g && m.gameType(g['球敘類型']).host !== false && !m.isCharter(g); // v4.43：有場主的球敘才可現場付現金
+  // v4.47（Imperfect 11/30）：場主沒簽到的排班（與管理 GAS v1.24 F01 列進信裡的條件相同；分潤方案的看不到方案欄，照列）
+  m.hostSignList = () => {
+    if (!PB.has('2_場主排班') || !PB.has('2_球敘場次')) return [];
+    const now = PB.nowText();
+    const games = {};
+    PB.rows('2_球敘場次').forEach((g) => { games[str(g['球敘ID'])] = g; });
+    const signed = {};
+    PB.rows('2_場主排班').forEach((d) => { const g = games[str(d['球敘'])]; if (g && str(d['簽到時間'])) signed[str(d['人員']) + '|' + str(g['據點']) + '|' + day(g['日期'])] = 1; });
+    return PB.rows('2_場主排班').map((d) => ({ d: d, g: games[str(d['球敘'])] })).filter((x) => {
+      const g = x.g;
+      if (!g || !str(x.d['人員']) || str(x.d['簽到時間']) || str(x.d['費用結算'])) return false;
+      if (str(x.d['現場問題']).indexOf('行政確認沒到場') >= 0 || (str(x.d['場主費']) !== '' && num(x.d['場主費']) === 0)) return false;
+      if (['取消', '草稿'].indexOf(str(g['狀態'])) >= 0 || day(g['日期']) < '2026-11-01') return false;
+      if ((day(g['日期']) + ' ' + str(g['開始時間']).slice(0, 5)) > now) return false;
+      if (str((PB.get('1_據點', g['據點']) || {})['據點類別']) === '球館') return false;
+      return !signed[str(x.d['人員']) + '|' + str(g['據點']) + '|' + day(g['日期'])];
+    }).sort((a, b) => byKey(day(a.g['日期']) + str(a.g['開始時間']), day(b.g['日期']) + str(b.g['開始時間'])));
+  };
   // v4.46：0 人專項課（教練費人數＝0）、已開課、沒取消、還沒結算、還沒確認教練費
   m.coach0List = () => {
     if (!PB.has('2_上課場次') || (PB.db.cols['2_上課場次'] || []).indexOf('教練費確認時間') < 0) return [];
@@ -1670,8 +1688,21 @@
     }
   };
 
+  // v4.47（Imperfect 11/30）：取消活動前若還有學員報名 → 警告視窗列出名單，按「仍要取消」才取消
+  const SIGNUP_WARN = (m) => '<b style="color:var(--bad,#c0392b)">下列活動還有學員報名，取消後系統會發 LINE 通知他們（已付款的可選改報／抵用金／退款）：</b><br><br>' +
+    esc(m).replace(/^■ (.*)$/gm, '<b>$1</b>').replace(/\n/g, '<br>') + '<br><br>確定已經跟學員（或主管）溝通好，仍要取消嗎？';
   PB.run = async (op, args, o) => {
     o = o || {};
+    // v4.47：o.guard＝[{kind:'game'|'class'|'session', id}] → 先查名單；有人報名就把警告和原本的確認合成一個視窗
+    if (o.guard && !(args && args.signupOk)) {
+      const chk = await PB.read('cancelCheck', { items: o.guard });
+      if (!chk) return null;
+      if (chk.total) {
+        const go = await ui.ask('⚠ 還有 ' + chk.total + ' 位學員報名', SIGNUP_WARN(chk.lines.join('\n\n')) + (o.confirm && o.confirm.text ? '<hr style="margin:10px 0">' + o.confirm.text : ''), { danger: true, ok: '仍要取消' });
+        if (!go) return null;
+        return PB.run(op, Object.assign({}, args, { signupOk: true }), Object.assign({}, o, { guard: null, confirm: null }));
+      }
+    }
     if (o.confirm) {
       const ok = await ui.ask(o.confirm.title, o.confirm.text, { danger: o.confirm.danger, ok: o.confirm.ok });
       if (!ok) return null;
@@ -1684,11 +1715,12 @@
     const ASK = {
       AVAIL_CONFIRM: { flag: 'availOk', title: '可排時間提醒', ok: '仍要排', text: (m) => '下列人員當天請假，或不在他們在 LINE 登錄的可排時間：<br><br>' + esc(m).replace(/\n/g, '<br>') + '<br><br>確定已經跟本人確認過，仍要這樣排嗎？' },
       PV_FEE_CONFIRM: { flag: 'pvFeeOk', title: '場地費確認', ok: '確定', text: (m) => '系統依據點當天的合作方案算出場地費，會算進帳單：<br><br>' + esc(m).replace(/\n/g, '<br>') + (/學校/.test(m) ? '<br><br>學校場地對學員說「後面那段是我們送的」。' : '') }, // v4.16；v4.17：包班、包場、加一堂／加一場也用這個視窗 → 標題與按鈕改通用文字，學校那句只在有學校場地時顯示
+      SIGNUP_CONFIRM: { flag: 'signupOk', title: '⚠ 還有學員報名', ok: '仍要取消', danger: true, text: (m) => SIGNUP_WARN(m) }, // v4.47
       XR_CONFIRM: { flag: 'xrBooked', title: '額外租借：場地訂好了嗎？', ok: '已向場地訂好', text: (m) => '這些日子不在租約內：<b>' + esc(m) + '</b><br><br>系統只會記帳（場地費代收代付、建一筆應付場租），<b>不會幫你向場地訂場</b>。請確認已經跟場地訂好這些日子與球面。' },
     };
     const ak = !res.ok && ASK[res.code];
     if (ak && !(args && args[ak.flag])) {
-      const go = await ui.ask(ak.title, ak.text(res.message), { ok: ak.ok });
+      const go = await ui.ask(ak.title, ak.text(res.message), { ok: ak.ok, danger: ak.danger });
       if (!go) return null;
       return PB.run(op, Object.assign({}, args, { [ak.flag]: true }), Object.assign({}, o, { confirm: null }));
     }
