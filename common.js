@@ -52,6 +52,18 @@
   };
   const byKey = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   Object.assign(PB, { esc, str, split, num, money, today, nowText, addDays, wd, day, fmtD, fmtDT, monthOf, daysBetween, uniq, sum, groupBy, byKey, cfg: C });
+  /** v4.44：月曆用 — 這個月從週一開始的整週日期（含前後月補滿） → [{ d, inMo }] */
+  PB.calDates = (mo) => {
+    const first = mo + '-01';
+    const off = '一二三四五六日'.indexOf(wd(first));
+    const start = addDays(first, -off);
+    const last = addDays(addDays(mo + '-28', 4).slice(0, 7) + '-01', -1);
+    const n = Math.ceil((off + +last.slice(8, 10)) / 7) * 7;
+    const out = [];
+    for (let i = 0; i < n; i++) { const d = addDays(start, i); out.push({ d: d, inMo: d.slice(0, 7) === mo }); }
+    return out;
+  };
+  PB.calHead = () => '<div class="mc-wk">' + '一二三四五六日'.split('').map((x) => '<span>' + x + '</span>').join('') + '</div>';
 
   const ICON = {
     today: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/>',
