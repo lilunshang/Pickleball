@@ -110,7 +110,7 @@
       const tabs = '<div class="chips"><button class="chip' + (tab === 'sig' ? ' on' : '') + '" data-act="param" data-k="t" data-v="">系統報名</button><button class="chip' + (tab === 'out' ? ' on' : '') + '" data-act="param" data-k="t" data-v="out">名單外收入</button></div>';
       if (tab === 'out') {
         return '<div class="ptop"><h1>帳務</h1><span class="sp"></span>' + venueSel + '</div><div class="ptop">' + tabs + '</div>' +
-          '<div class="s mut" style="margin:0 2px 8px">場主登記的匹客城、IG、現場收入：系統裡沒有每個人的資料，只有人數和實收。</div><div class="card list">' + outsideRows(p) + '</div>';
+          '<div class="s mut" style="margin:0 2px 8px">場主登記的匹客城、IG、現場收入，和教練登記的專項課現場報名：系統裡沒有每個人的資料，只有人數和實收。</div><div class="card list">' + outsideRows(p) + '</div>';
       }
       const all = entries();
       let list = all;

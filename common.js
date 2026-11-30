@@ -26,6 +26,9 @@
   const fmtTime = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false });
   const today = () => fmtKey.format(new Date());
   const nowText = () => today() + ' ' + fmtTime.format(new Date());
+  // v4.45：'yyyy-MM-dd HH:mm'（台北時間）⇄ 毫秒
+  PB.tsMs = (t) => { const x = str(t).replace('T', ' ').match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/); return x ? Date.UTC(+x[1], +x[2] - 1, +x[3], +x[4] - 8, +x[5]) : 0; };
+  PB.tsText = (ms) => { const d = new Date(ms + 8 * 3600000); return d.toISOString().slice(0, 10) + ' ' + d.toISOString().slice(11, 16); };
   const addDays = (key, n) => {
     const p = key.split('-').map(Number);
     const d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n));
@@ -568,14 +571,19 @@
     const decide = start ? addDays(start, -(single ? (C.singleDecideDays || 3) : (C.confirmDays || 7))) : '';
     // v3.8：2_課程班級.成班決定時間 有填就用（單堂例外）
     const ownDecide = single ? str(c['成班決定時間']).replace('T', ' ').slice(0, 16) : '';
-    const decideAt = ownDecide.length >= 16 ? ownDecide : single && decide ? decide + ' ' + (C.singleDecideTime || '12:00') : '';
+    const ruleDecide = single && decide ? decide + ' ' + (C.singleDecideTime || '12:00') : '';
     const st = str(c['課程狀態']);
-    const openAt = str(c['開放報名時間']).slice(0, 16);
+    const openAt = str(c['開放報名時間']).replace('T', ' ').slice(0, 16);
+    // v4.45（業主／Imperfect 11/30）：開課前 72 小時內才開放報名的專項課 → 一開放就自動成班（不看人數）— 與學員 OA v4.54 singleLateAuto_ 相同
+    const firstSes = live.filter((s) => str(s['場次狀態']) !== '取消').map((s) => day(s['日期']) + ' ' + str(s['開始時間']).slice(0, 5)).sort()[0] || (start ? start + ' ' + str(c['開始時間']).slice(0, 5) : '');
+    const lateAuto = single && st === '籌備中' && ownDecide.length < 16 && openAt.length >= 16 && firstSes.length >= 16 &&
+      (openAt >= ruleDecide || PB.tsMs(openAt) >= PB.tsMs(firstSes) - (C.singleLateHours || 72) * 3600000);
+    const decideAt = ownDecide.length >= 16 ? ownDecide : lateAuto ? openAt : ruleDecide;
     return {
-      single: single, decideAt: decideAt, openAt: openAt, notOpen: !!openAt && openAt > nowText(),
+      single: single, decideAt: decideAt, openAt: openAt, notOpen: !!openAt && openAt > nowText(), lateAuto: lateAuto,
       need: Math.max(0, min - paid),
       // 單堂：決定時間已過仍籌備中（排程沒處理到）
-      late: single && st === '籌備中' && !!decideAt && nowText() >= decideAt,
+      late: single && st === '籌備中' && !!decideAt && nowText() >= (lateAuto ? PB.tsText(PB.tsMs(decideAt) + 30 * 60000) : decideAt), // v4.45：晚開放的給排程 30 分鐘
       c: c, sigs: sigs, active: active, hold: hold, wait: wait, ses: ses, live: live,
       done: live.filter((s) => str(s['場次狀態']) === '已完成').length,
       total: num(c['總堂數']) || live.length,

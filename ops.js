@@ -688,6 +688,20 @@
   A.openClass = (d) => openClass(d.id);
 
   function classBody(id) { return classTiles(id) + classBodyMain(id) + classNotify(id); }
+  // v4.45：教練 OA v4.21 登記的現場報名（不在名單上的人）：3_應收帳款 報名空白、上課場次＝這堂
+  function walkinTxt(ses) {
+    if (!ses || !PB.has('3_應收帳款') || (PB.db.cols['3_應收帳款'] || []).indexOf('上課場次') < 0) return '';
+    const ars = PB.rows('3_應收帳款').filter((a) => str(a['上課場次']) === str(ses['場次ID']) && !str(a['報名']) && str(a['作廢']).toUpperCase() !== 'TRUE');
+    if (!ars.length) return '<span class="mut">沒有</span>';
+    const ids = ars.map((a) => str(a['應收ID']));
+    const pays = PB.rows('3_收款明細').filter((p) => ids.indexOf(str(p['應收款項'])) >= 0 && ['有誤', '作廢', '退回'].indexOf(str(p['對帳狀態'])) < 0);
+    const n = ars.reduce((t, a) => t + num(a['數量']), 0);
+    const due = ars.reduce((t, a) => t + num(a['應收金額']), 0);
+    const got = pays.reduce((t, p) => t + num(p['金額']), 0);
+    return esc(n + ' 人・應收 ' + money(due) + '・實收 ' + money(got)) + (got < due ? ' <span class="badge warn">差 ' + esc(money(due - got)) + '</span>' : '') +
+      (pays.some((p) => str(p['對帳狀態']) === '待確認') ? ' <span class="badge info">待確認</span>' : '') +
+      '<br><span class="mut">' + esc(pays.map((p) => str(p['付款方式']) + ' ' + money(p['金額']) + '（經手 ' + m.staffName(p['經手人']) + '）').join('、')) + '</span>';
+  }
   function classBodyMain(id) {
     const c = PB.get('2_課程班級', id);
     const x = m.cls(c);
@@ -784,7 +798,7 @@
     if (x.sigs.some(tfCanMove)) acts.push(ui.btn('移班', 'tfGroup', { type: '課程', id: id }, 'ghost')); // v4.33
     if (canDeleteClass(x)) acts.push(ui.btn('刪除班級', 'classDelete', { id: id }, 'bad'));
     const spec = PB.get('0_專項', c['專項']);
-    const decideTxt = isPre ? (x.late ? '<span class="badge bad">已過 ' + esc(fmtDT(x.decideAt)) + '，排程還沒處理</span>' : esc(fmtDT(x.decideAt)) + ' 系統自動判斷（已付達 ' + x.min + ' 人成班）') : '';
+    const decideTxt = isPre ? (x.late ? '<span class="badge bad">已過 ' + esc(fmtDT(x.decideAt)) + '，排程還沒處理</span>' : x.lateAuto ? esc(fmtDT(x.decideAt)) + ' 開放報名就自動成班（開課前 72 小時內才開放，不看人數）' : esc(fmtDT(x.decideAt)) + ' 系統自動判斷（已付達 ' + x.min + ' 人成班）') : ''; // v4.45
     const info = kv([
       ['狀態', m.classBadge(x.st) + (x.pending ? ' <span class="badge info">「' + esc(c['開班動作']) + '」排程處理中</span>' : '')],
       ['專項', esc(str(c['課程名稱'])) + (spec && str(spec['說明']) ? '<br><span class="mut">' + esc(spec['說明']) + '</span>' : '')],
@@ -796,6 +810,7 @@
       ['開放報名', x.openAt ? esc(fmtDT(x.openAt)) + (x.notOpen ? ' <span class="badge">學員還看不到</span>' : '') : '立即'],
       ['成班進度', progress(x) + (isPre && x.need ? ' <span class="mut">還差 ' + x.need + ' 人成班</span>' : '') + (x.wait.length ? ' <span class="badge warn">候補 ' + x.wait.length + '</span>' : '')],
       ['決定時間', decideTxt],
+      ['現場報名', walkinTxt(ses)], // v4.45：教練在教練 OA 點名時登記
       ['備註', esc(c['備註'])],
     ]);
     const rule = '<div class="note" style="margin-top:8px">' + (isPre ? '成班前學員可在 LINE 取消（未付直接取消、已付轉抵用金）。未成班：學員選改報／抵用金／退款，3 天未回覆轉抵用金。' : '已成班：不退費，可「換人」上課；生病等特殊狀況由客服個別處理。單堂課沒有請假與補課（期制課學員可以補課到專項課）。') + '</div>';
@@ -2211,8 +2226,11 @@
     const list = x.hosts.map((h) => {
       const locked = h.in || str(h.d['費用結算']) || num(h.d['現場收款金額']) > 0;
       // v4.3（11/3）：場主讓出名額 — 顯示讓出時間；管理層可還原（日期未過、開放報名／已額滿）
-      const rel = h.rel ? ' <span class="badge info">已讓出名額 ' + esc(str(h.rel['讓出名額時間']).slice(5, 16).replace('-', '/')) + '</span>' +
-        (isMgmt() && ['開放報名', '已額滿'].indexOf(x.st) >= 0 && day(g['日期']) >= today() ? btn('還原名額', 'hostUnrelease', { duty: h.rel['排班ID'] }, 'ghost') : '') : '';
+      // v4.45（業主 11/30）：佔不佔名額開關 — 開打前、開放報名／已額滿（草稿也可以改成不佔）
+      const notStarted = (day(g['日期']) + ' ' + str(g['開始時間']).slice(0, 5)) > PB.nowText();
+      const rel = h.rel ? ' <span class="badge info">不佔名額 ' + esc(str(h.rel['讓出名額時間']).slice(5, 16).replace('-', '/')) + '</span>' +
+        (['開放報名', '已額滿'].indexOf(x.st) >= 0 && notStarted ? btn('改回佔名額', 'hostUnrelease', { duty: h.rel['排班ID'] }, 'ghost') : '')
+        : x.hostSeat && ['開放報名', '已額滿', '草稿'].indexOf(x.st) >= 0 && notStarted ? ' ' + btn('改成不佔名額', 'hostRelease', { duty: h.d['排班ID'] }, 'ghost') : '';
       const cov = str(h.d['原場主']) ? ' <span class="badge warn">代班・' + esc(m.staffName(h.d['原場主'])) + ' 請假</span>' : ''; // v4.29
       return '<span class="host-i">' + esc(h.name) + cov + (h.in ? ' <span class="badge ok">已到場</span>' : '') + rel +
         (edit && !locked ? ' ' + btn('換人', 'hostSwap', { duty: h.d['排班ID'] }, 'ghost') + btn('移除', 'hostDel', { duty: h.d['排班ID'] }, 'ghost') : '') + '</span>';
@@ -2268,11 +2286,20 @@
   };
   A.gameNew = () => ui.form('2_球敘場次', { onSaved: (id) => id && openGame(id) });
   A.gameEdit = (d) => ui.form('2_球敘場次', { id: d.id });
-  // v4.3（11/3）：還原場主讓出的名額（管理層）
-  A.hostUnrelease = (d) => {
+  // v4.3（11/3）：還原場主讓出的名額；v4.45 改名「改回佔名額」，行政客服也可以，管理層可超收
+  A.hostUnrelease = async (d) => {
     const du = PB.get('2_場主排班', d.duty);
     if (!du) return null;
-    return PB.run('gameHostUnrelease', { duty: d.duty }, { confirm: { title: '還原場主名額：' + m.staffName(du['人員']), text: '還原後場主又佔 1 個名額，這場學員名額少 1 位（已報名人數要放得下才能還原）。<br>場主 OA 會重新出現「讓出我的名額」按鈕。', ok: '還原' } });
+    const fields = isMgmt() ? [{ k: 'force', label: '已報名放不下也改回（超收，管理層）', t: 'bool' }] : [];
+    const v = await ui.ask('改回佔名額：' + m.staffName(du['人員']), '場主又佔 1 個名額，這場（同時段他當場主的球敘）學員名額少 1 位；已報名人數要放得下才能改。<br>場主 OA 會重新出現「讓出我的名額」按鈕。', { fields: fields, ok: '改回佔名額' });
+    if (!v) return null;
+    return PB.run('gameHostUnrelease', { duty: d.duty, force: v.force === true });
+  };
+  // v4.45（業主 11/30）：改成場主不佔名額
+  A.hostRelease = (d) => {
+    const du = PB.get('2_場主排班', d.duty);
+    if (!du) return null;
+    return PB.run('gameHostRelease', { duty: d.duty }, { confirm: { title: '場主不佔名額：' + m.staffName(du['人員']), text: '同時段他當場主的球敘都不佔名額，學員名額 +1；有候補會自動遞補。<br>場主費照算；之後可以按「改回佔名額」。', ok: '改成不佔' } });
   };
   A.gameOpen = (d) => PB.run('gameOpen', { ids: [d.id] }, { confirm: { title: '開放報名', text: '開放後學員就看得到並可報名；系統會排場主、建行事曆。請先核對日期、時間、據點、面數、費用、程度。', ok: '開放報名' } });
   A.gameOpenChecked = () => {
