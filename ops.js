@@ -1,5 +1,5 @@
 ﻿/**
- * 理論上匹克球｜營運工作台 ops.js v4.42（2026/11/28：專項課請假與補課 — 補課只列同程度專項課、任何據點；特殊請假發球敘券；折價券區顯示球敘券）；v4.35（2026/11/26：選單「場主請假」改「請假與可排」— 加教練請假、可排時間；待處理「教練請假、還沒安排代課」）；v4.33（2026/11/25：移班 — 球敘轉球敘、課程轉課程，費用不同也能移，先列差額警告、LINE 告知學員）；v4.31（2026/11/24：待處理改版 — 今天／這週／等回覆、看自己負責的、等回覆／已處理；選單分組＋手機下方四個）；v4.29（2026/11/24：選單「場主請假」hostleave.js；球敘明細標代班）；v4.28（2026/11/24：補償抵用金）；v4.27（2026/11/24：學員搜尋含家人、全家總覽、由家人付款的帳）；v4.25（2026/11/23：學員頁「折價券」— 查看、手動發券、作廢）；v4.24（2026/11/23：帳務頁 ledger.js、待處理「查無入帳」「待退款」、退款一條龍、取消報名選已付款怎麼處理）；v4.23（2026/11/18：待處理「專項課已開課仍未付（客服追款）」）；v4.14（2026/11/11：包場球敘 — 私人課程視窗多「包場球敘」、球敘頁「包場」、包場詳情與加一場）；v4.12（2026/11/10：選單加「排課」「主檔與紀錄」— 從管理後台移過來，sched.js、data.js）；v4.10（2026/11/9：場地停用 — 據點一段期間批次取消球敘、專項課、期制／私人課停課、可用日）；v4.9（2026/11/8：私人課程 — 包班、個人課：一次建立班級＋學員＋帳單＋收款；詳情頁加一堂、加人、退出、帳單）；v4.3（2026/11/3：待處理「沒加好友」看實際收通知的人（含家長）、遞補待付款排最前；「通知沒送到」也列未加好友而略過的重要通知）；v4.0（2026/11/2：期制班取消／未成班 → 移班可選專項課，差額不處理；發布資訊分區收合＋已過期）；v3.3（2026/10/28：修正改期、撤銷改期、刪除建錯的班級）；前版 v2.3（2026/10/26）
+ * 理論上匹克球｜營運工作台 ops.js v4.46（2026/11/30：今日 已取消的課程／球敘預設不顯示，可點「顯示已取消」）；v4.42（2026/11/28：專項課請假與補課 — 補課只列同程度專項課、任何據點；特殊請假發球敘券；折價券區顯示球敘券）；v4.35（2026/11/26：選單「場主請假」改「請假與可排」— 加教練請假、可排時間；待處理「教練請假、還沒安排代課」）；v4.33（2026/11/25：移班 — 球敘轉球敘、課程轉課程，費用不同也能移，先列差額警告、LINE 告知學員）；v4.31（2026/11/24：待處理改版 — 今天／這週／等回覆、看自己負責的、等回覆／已處理；選單分組＋手機下方四個）；v4.29（2026/11/24：選單「場主請假」hostleave.js；球敘明細標代班）；v4.28（2026/11/24：補償抵用金）；v4.27（2026/11/24：學員搜尋含家人、全家總覽、由家人付款的帳）；v4.25（2026/11/23：學員頁「折價券」— 查看、手動發券、作廢）；v4.24（2026/11/23：帳務頁 ledger.js、待處理「查無入帳」「待退款」、退款一條龍、取消報名選已付款怎麼處理）；v4.23（2026/11/18：待處理「專項課已開課仍未付（客服追款）」）；v4.14（2026/11/11：包場球敘 — 私人課程視窗多「包場球敘」、球敘頁「包場」、包場詳情與加一場）；v4.12（2026/11/10：選單加「排課」「主檔與紀錄」— 從管理後台移過來，sched.js、data.js）；v4.10（2026/11/9：場地停用 — 據點一段期間批次取消球敘、專項課、期制／私人課停課、可用日）；v4.9（2026/11/8：私人課程 — 包班、個人課：一次建立班級＋學員＋帳單＋收款；詳情頁加一堂、加人、退出、帳單）；v4.3（2026/11/3：待處理「沒加好友」看實際收通知的人（含家長）、遞補待付款排最前；「通知沒送到」也列未加好友而略過的重要通知）；v4.0（2026/11/2：期制班取消／未成班 → 移班可選專項課，差額不處理；發布資訊分區收合＋已過期）；v3.3（2026/10/28：修正改期、撤銷改期、刪除建錯的班級）；前版 v2.3（2026/10/26）
  * v3.8（2026/10/31）：選單「課程」「球敘」合成「課表」（timetable.js：依日期／依據點／期制班＋狀態篩選）；舊清單網址仍可開
  * 行政客服：今日、待處理、課程、球敘、學員、知識庫（讀「客服知識庫」試算表＋文件中心；v4.41 加內部規則分頁）、排課、主檔與紀錄（v4.12）
  * 社群行銷：發布資訊（報名連結＋來源碼）、來源成效
@@ -82,6 +82,11 @@
           s: esc(x.courts.map((c) => c.name).join('、')) + (x.hostless && !hosts ? '・無場主' : '・場主 ' + (hosts || '<b class="bad-t">未排</b>')),
           r: '<span class="badge">報名 ' + x.active.length + '/' + x.limit + '</span>' + (x.wait.length ? '<span class="badge warn">候補 ' + x.wait.length + '</span>' : '') + (x.walkin.length ? '<span class="badge warn">現場 ' + x.walkin.length + '</span>' : '') + (x.checked ? '<span class="badge ok">簽到 ' + x.checked + '</span>' : '') });
       });
+      // v4.46（11/30 Tammy）：已取消／停課／改期的活動預設不顯示，點「已取消 n」才列出
+      const offN = items.filter((i) => i.off).length;
+      const showOff = p.x === '1';
+      if (!showOff) for (let i = items.length - 1; i >= 0; i -= 1) if (items[i].off) items.splice(i, 1);
+      const offChip = offN ? '<div class="chips td-x"><button class="chip' + (showOff ? ' on' : '') + '" data-act="param" data-k="x" data-v="' + (showOff ? '' : '1') + '">' + (showOff ? '隱藏已取消 ' : '顯示已取消 ') + offN + '</button></div>' : '';
       // v4.32（11/24）：全部／球敘／課程 篩選（手機一次只看一種）
       const kf = ['g', 'c'].indexOf(p.k) >= 0 ? p.k : '';
       const nAll = items.length, nGa = items.filter((i) => i.kind === 'g').length;
@@ -109,7 +114,7 @@
           }).join('') + '</div>';
       }).join('');
       const idle = PB.rows('1_據點').filter((v) => str(v['狀態']) !== '停用' && str(v['狀態']) !== '已停用' && !byV[str(v['據點ID'])]).map((v) => str(v['據點名稱']));
-      return nav + (items.length ? sum + kchips + '<div class="tv-grid">' + cards + '</div>' : card(ui.empty('這天沒有課程或球敘', '') + (() => { for (let i = 1; i <= 30; i += 1) { const n = addDays(d, i); if ((PB.ix.sesByDay[n] || []).length || (PB.ix.gameByDay[n] || []).some((g) => str(g['狀態']) !== '草稿')) return '<div class="empty">' + btn('下一個有活動的日子：' + fmtD(n), 'day', { d: n }, 'pri') + '</div>'; } return ''; })())) +
+      return nav + (items.length ? sum + kchips + offChip + '<div class="tv-grid">' + cards + '</div>' : offChip + card(ui.empty('這天沒有課程或球敘', '') + (() => { for (let i = 1; i <= 30; i += 1) { const n = addDays(d, i); if ((PB.ix.sesByDay[n] || []).length || (PB.ix.gameByDay[n] || []).some((g) => str(g['狀態']) !== '草稿')) return '<div class="empty">' + btn('下一個有活動的日子：' + fmtD(n), 'day', { d: n }, 'pri') + '</div>'; } return ''; })())) +
         (idle.length ? '<p class="mut" style="font-size:.82rem;margin-top:12px">沒有活動的據點：' + esc(idle.join('、')) + '</p>' : '');
     },
   };
@@ -139,7 +144,7 @@
     },
   });
   q({
-    id: 'pay', title: '轉帳／現金待對帳', hint: '對照銀行入帳明細；截圖不算入帳。場主經手的現金、匹客城不在這裡：場主繳回（下方「場主交付」）確認後自動確認',
+    id: 'pay', title: '轉帳／現金待對帳', hint: '對照銀行入帳明細；截圖不算入帳。場主、教練經手的現金、匹客城不在這裡：他們繳回（下方「場主／教練交付」）確認後自動確認',
     items: () => PB.rows('3_收款明細').filter((p) => str(p['對帳狀態']) === '待確認' && !m.hostHeld(p) && !m.payRefundTodo(p) && !m.payNoBank(p)).sort((a, b) => byKey(day(a['收款日期']), day(b['收款日期']))), // v4.24：待退款、查無入帳各自一區
     row: (p) => {
       const rec = PB.get('3_應收帳款', p['應收款項']) || {};
@@ -173,7 +178,7 @@
     },
   });
   q({
-    id: 'hostDue', title: '場主手上還沒繳回的錢', hint: '場主經手的現金＋匹客城，還沒被已確認的繳回抵掉。場主當月收的錢要全部繳回，場主費另外照付',
+    id: 'hostDue', title: '場主／教練手上還沒繳回的錢', hint: '場主、教練經手的現金＋匹客城（教練＝專項課現場報名），還沒被已確認的繳回抵掉。當月收的錢要全部繳回，場主費、教練費另外照付',
     items: () => {
       const by = {};
       PB.rows('3_收款明細').filter((p) => str(p['對帳狀態']) === '待確認' && m.hostHeld(p)).forEach((p) => {
@@ -187,7 +192,7 @@
     row: (x) => row({ t: esc(m.staffName(x.who)) + ' <span class="num">' + money(x.amt) + '</span>', s: esc(x.n + ' 筆・最早 ' + fmtD(x.first)) }),
   });
   q({
-    id: 'hand', title: '場主交付待確認', hint: '場主把收到的錢繳回公司：對照銀行入帳或收到的現金後確認；確認後，該場主經手的現金／匹客城收款依日期自動確認到這筆金額為止',
+    id: 'hand', title: '場主／教練交付待確認', hint: '場主、教練把收到的錢繳回公司（場主 OA／教練 OA 記錄）：對照銀行入帳或收到的現金後確認；確認後，那個人經手的現金／匹客城收款依日期自動確認到這筆金額為止',
     items: () => PB.has('3_場主交付') ? PB.rows('3_場主交付').filter((h) => str(h['對帳狀態']) === '待確認').sort((a, b) => byKey(day(a['交付日期']), day(b['交付日期']))) : [],
     row: (h) => row({ check: 'hand', id: h['交付ID'], t: esc(m.staffName(h['人員'])) + ' <span class="num">' + money(h['金額']) + '</span>', s: esc([fmtD(h['交付日期']), str(h['方式']), str(h['帳號末五碼']) ? '末五碼 ' + h['帳號末五碼'] : '', str(h['備註'])].filter(Boolean).join('・')), r: btn('確認', 'handConfirm', { id: h['交付ID'] }, 'pri') + btn('有誤', 'handWrong', { id: h['交付ID'] }, 'bad') }),
     bulk: { label: '確認勾選的交付', act: 'handConfirmChecked' },
@@ -432,7 +437,17 @@
       t: esc(m.venueName(x.s['據點']) + '・' + m.classLabel(PB.get('2_課程班級', x.s['班級']))), s: esc(m.staffName(x.orig) + ' 請假' + (str(x.off && x.off['原因']) ? '（' + str(x.off['原因']) + '）' : '')),
       r: btn('指派代課', 'clAssign', { id: x.s['場次ID'], orig: x.orig }, 'pri') }),
   });
+  // v4.46（Imperfect 11/30）：0 人的專項課（開課時名單＋現場報名都沒有人）→ 月結前行政先確認教練費；管理 GAS v1.23 F01 沒確認的不結
+  q({
+    id: 'coach0', title: '0 人專項課・教練費待確認（月結前）', hint: '開課時沒有人報名、教練也沒登記現場報名。請問教練當天是否有到場、要不要付教練費，確認後月結才會結這堂（照付／改金額／不付）',
+    items: () => m.coach0List(),
+    row: (s) => row({ act: 'openSes', id: s['場次ID'], when: fmtD(s['日期']).replace(/（.）/, '') + '<small>' + esc(m.hm(s['開始時間'])) + '</small>',
+      t: esc(m.venueName(s['據點']) + '・' + m.classLabel(PB.get('2_課程班級', s['班級']))),
+      s: esc(['教練 ' + (m.staffName(s['授課教練']) || '未定'), '教練費 ' + money(s['教練費']), str(s['場次狀態']) === '已完成' ? '教練已確認上課' : '教練沒有確認上課'].join('・')),
+      r: btn('確認教練費', 'coach0Confirm', { id: s['場次ID'] }, 'pri') }),
+  });
   const QMETA = {
+    coach0: { tier: 'week', owner: '行政客服', key: (s) => s['場次ID'] }, // v4.46
     hostCover: { tier: (x) => tierSoon(x.k), owner: '行政客服', key: (x) => str(x.g['球敘ID']) + '-' + x.orig },
     coachCover: { tier: (x) => tierSoon(x.k), owner: '行政客服', key: (x) => str(x.s['場次ID']) + '-' + x.orig },
     unformed: { tier: 'today', owner: '行政客服', key: (r) => r['報名ID'] },
@@ -1755,6 +1770,20 @@
   };
   // v4.16：場主交付
   A.handConfirm = (d) => PB.run('handConfirm', { ids: [d.id] });
+  // v4.46：0 人專項課教練費確認（月結前）
+  A.coach0Confirm = async (d) => {
+    const s = PB.get('2_上課場次', d.id);
+    if (!s) return null;
+    const v = await ui.ask('確認教練費：' + m.sesLabel(s), '這堂開課時 0 人、教練也沒登記現場報名。問過教練後選擇：<br>照付＝付目前的教練費 ' + esc(money(s['教練費'])) + '；改金額＝填實際要付的；不付＝0（例如教練沒去）。<br>確認後月結才會結這堂。', {
+      fields: [
+        { k: 'mode', label: '教練費', t: 'enum', opts: ['照付', '改金額', '不付'], value: '照付', chips: true },
+        { k: 'fee', label: '金額（選改金額才用）', t: 'num', value: num(s['教練費']) },
+        { k: 'note', label: '說明', t: 'text', hint: '例：教練有到場、等了 30 分鐘沒人來' },
+      ], ok: '確認' });
+    if (!v) return null;
+    const fee = v.mode === '不付' ? 0 : v.mode === '改金額' ? num(v.fee) : num(s['教練費']);
+    return PB.run('coachFeeConfirm', { id: d.id, fee: fee, note: v.note || '' });
+  };
   A.handConfirmChecked = () => {
     const ids = checked('hand');
     if (!ids.length) return ui.toast('請先勾選');

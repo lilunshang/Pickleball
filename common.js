@@ -303,10 +303,16 @@
   const nameOf = (t, col) => (id) => { const r = PB.get(t, id); return r ? str(r[col]) : str(id); };
   // v4.16：場主經手的現金／匹客城（月底和場主費一起結，付款時自動確認，不進「待對帳」）
   let hostSet = null; let hostSetKey = null;
+  // v4.46（Imperfect 11/30）：教練收的現金（專項課現場報名）也走應交／交付 → 經手人是場主或教練（2_上課場次 授課教練）都算
   m.hostHeld = (p) => {
-    if (['現金', '匹客城'].indexOf(str(p['付款方式'])) < 0 || !str(p['經手人']) || !PB.has('2_場主排班')) return false;
-    const rows = PB.rows('2_場主排班');
-    if (hostSetKey !== rows) { hostSetKey = rows; hostSet = new Set(rows.map((r) => str(r['人員'])).filter(Boolean)); }
+    if (['現金', '匹客城'].indexOf(str(p['付款方式'])) < 0 || !str(p['經手人'])) return false;
+    const rows = PB.has('2_場主排班') ? PB.rows('2_場主排班') : [];
+    const ses = PB.has('2_上課場次') ? PB.rows('2_上課場次') : [];
+    if (hostSetKey !== rows || hostSet.sesKey !== ses) {
+      hostSetKey = rows;
+      hostSet = new Set(rows.map((r) => str(r['人員'])).concat(ses.map((s) => str(s['授課教練']))).filter(Boolean));
+      hostSet.sesKey = ses;
+    }
     return hostSet.has(str(p['經手人']));
   };
   // v4.24：收款分類 — 待退款＝負數（非轉抵用金）還沒確認匯出；查無入帳＝主理人在 LINE 按「有問題」（場主 OA 在備註加註記，狀態維持待確認）
@@ -545,6 +551,18 @@
   m.isPrivate = (c) => !!c && /個人課|包班/.test(m.typeName(c['課程類型']));
   m.isCharter = (g) => !!g && /包場/.test(m.gameTypeName(g['球敘類型'])); // v4.14：包場球敘（不公開）
   m.cashOk = (g) => !!g && m.gameType(g['球敘類型']).host !== false && !m.isCharter(g); // v4.43：有場主的球敘才可現場付現金
+  // v4.46：0 人專項課（教練費人數＝0）、已開課、沒取消、還沒結算、還沒確認教練費
+  m.coach0List = () => {
+    if (!PB.has('2_上課場次') || (PB.db.cols['2_上課場次'] || []).indexOf('教練費確認時間') < 0) return [];
+    const now = PB.nowText();
+    return PB.rows('2_上課場次').filter((s) => {
+      if (str(s['教練費人數']) === '' || num(s['教練費人數']) !== 0 || str(s['教練費確認時間']) || str(s['費用結算'])) return false;
+      if (['取消', '改期'].indexOf(str(s['場次狀態'])) >= 0) return false;
+      const c = PB.get('2_課程班級', s['班級']);
+      if (!c || !m.isSingle(c)) return false;
+      return (day(s['日期']) + ' ' + str(s['開始時間']).slice(0, 5)) <= now;
+    }).sort((a, b) => byKey(day(a['日期']) + str(a['開始時間']), day(b['日期']) + str(b['開始時間'])));
+  };
   m.isCashPay = (r) => !!r && str(r['報名類型']) === '球敘' && str(r['付款選擇']) === '現場現金'; // v4.43：學員選現場付現金（學員 OA v4.52）
   m.specName = (id) => { const s = PB.get('0_專項', id); return s ? str(s['專項名稱']) : ''; };
   m.cls = (c) => {
