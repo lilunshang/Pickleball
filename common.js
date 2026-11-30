@@ -115,23 +115,61 @@
   class ApiError extends Error {
     constructor(code, message) { super(message); this.code = code; }
   }
+  // v4.48（11/30 Imperfect）計時：每個請求記「前端總等待」與伺服器各段，累積 5 筆或 10 分鐘隨下一個請求帶上去（body.perf），
+  //   關頁面／切走時用 sendBeacon 送 → 9_系統「9_內部計時」。伺服器 PERF_LOG=off → 不再記
+  const PERF = { q: [], off: false, last: null };
+  try { PERF.q = JSON.parse(LS.get('pb:perf') || '[]') || []; } catch (e) { PERF.q = []; }
+  try { PERF.off = LS.get('pb:perfOff') === '1'; } catch (e) { /* 略過 */ }
+  const perfSave = () => LS.set('pb:perf', JSON.stringify(PERF.q.slice(-60)));
+  const perfDev = () => (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || '') ? '手機' : '桌機');
+  const perfAct = (body) => (body.a === 'ops' ? (body.ops || []).map((o) => o && o.op).join('+') : body.a);
+  function perfAdd(body, ms, j, err) {
+    if (PERF.off || body.a === 'pub' || body.a === 'perf') return;
+    const p = (j && j.perf) || {};
+    const e = { at: Date.now(), act: perfAct(body).slice(0, 120), ms: Math.round(ms), srv: p.srv, lock: p.lock, read: p.read, readN: p.readN, op: p.op, flush: p.flush, ui: '', res: err || (j && j.ok === false ? j.code || '錯誤' : 'ok'), ver: (document.querySelector('meta[name="web-ver"]') || {}).content || '', dev: perfDev() };
+    PERF.q.push(e);
+    PERF.last = e;
+    perfSave();
+  }
+  /** 這次操作後畫面重畫花的時間（runMany／重新整理呼叫） */
+  PB.perfUi = (ms) => { if (PERF.last && PERF.last.ui === '') { PERF.last.ui = Math.round(ms); perfSave(); } };
+  function perfTake(body) {
+    if (PERF.off || !PERF.q.length || body.a === 'login' || body.a === 'pub' || !body.t) return null;
+    if (PERF.q.length < 5 && Date.now() - PERF.q[0].at < 600000) return null;
+    return PERF.q.splice(0, 50);
+  }
+  function perfBeacon() {
+    if (PERF.off || !PERF.q.length || !PB.api.token || !navigator.sendBeacon || !C.GAS_URL) return;
+    try {
+      const list = PERF.q.slice(0, 50);
+      if (navigator.sendBeacon(C.GAS_URL, new Blob([JSON.stringify({ a: 'perf', app: PB.appId, t: PB.api.token, perf: list })], { type: 'text/plain;charset=utf-8' }))) { PERF.q.splice(0, list.length); perfSave(); }
+    } catch (e) { /* 略過 */ }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') perfBeacon(); });
   PB.api = {
     get token() { return LS.get('pb:token') || ''; },
     set token(t) { if (t) LS.set('pb:token', t); else LS.del('pb:token'); },
     async post(body, timeout) {
       if (!C.GAS_URL || /填入/.test(C.GAS_URL)) throw new ApiError('SETUP', '尚未設定 config.js 的 GAS_URL');
+      const sent = perfTake(body);
+      if (sent) { body = Object.assign({}, body, { perf: sent }); perfSave(); }
+      const t0 = performance.now();
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), timeout || 45000);
       let res;
       try {
         res = await fetch(C.GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), signal: ctrl.signal });
       } catch (e) {
+        if (sent) { PERF.q = sent.concat(PERF.q); perfSave(); } // 沒送到：放回去下次再帶
+        perfAdd(body, performance.now() - t0, null, e.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK');
         throw new ApiError(e.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK', e.name === 'AbortError' ? '連線逾時，請再試一次' : '網路連線失敗，請檢查網路');
       } finally {
         clearTimeout(timer);
       }
       let j;
-      try { j = await res.json(); } catch (e) { throw new ApiError('BAD_RESPONSE', '伺服器回應格式錯誤（GAS 是否已部署新版本？）'); }
+      try { j = await res.json(); } catch (e) { perfAdd(body, performance.now() - t0, null, 'BAD_RESPONSE'); throw new ApiError('BAD_RESPONSE', '伺服器回應格式錯誤（GAS 是否已部署新版本？）'); }
+      if (j && j.perfOff) { PERF.off = true; PERF.q = []; perfSave(); LS.set('pb:perfOff', '1'); } else if (j && j.perf && PERF.off) { PERF.off = false; LS.del('pb:perfOff'); }
+      perfAdd(body, performance.now() - t0, j);
       if (!j.ok) throw new ApiError(j.code || 'ERROR', j.message || '發生錯誤');
       return j.data;
     },
@@ -1691,6 +1729,8 @@
   // v4.47（Imperfect 11/30）：取消活動前若還有學員報名 → 警告視窗列出名單，按「仍要取消」才取消
   const SIGNUP_WARN = (m) => '<b style="color:var(--bad,#c0392b)">下列活動還有學員報名，取消後系統會發 LINE 通知他們（已付款的可選改報／抵用金／退款）：</b><br><br>' +
     esc(m).replace(/^■ (.*)$/gm, '<b>$1</b>').replace(/\n/g, '<br>') + '<br><br>確定已經跟學員（或主管）溝通好，仍要取消嗎？';
+  // v4.48：確認視窗可以帶欄位（o.confirm.fields），按確定後用 o.confirm.toArgs(填的值) 併進送出的參數
+  const confirmArgs = (o, v) => (o && o.confirm && o.confirm.toArgs && v && typeof v === 'object' ? o.confirm.toArgs(v) || {} : {});
   PB.run = async (op, args, o) => {
     o = o || {};
     // v4.47：o.guard＝[{kind:'game'|'class'|'session', id}] → 先查名單；有人報名就把警告和原本的確認合成一個視窗
@@ -1698,14 +1738,15 @@
       const chk = await PB.read('cancelCheck', { items: o.guard });
       if (!chk) return null;
       if (chk.total) {
-        const go = await ui.ask('⚠ 還有 ' + chk.total + ' 位學員報名', SIGNUP_WARN(chk.lines.join('\n\n')) + (o.confirm && o.confirm.text ? '<hr style="margin:10px 0">' + o.confirm.text : ''), { danger: true, ok: '仍要取消' });
+        const go = await ui.ask('⚠ 還有 ' + chk.total + ' 位學員報名', SIGNUP_WARN(chk.lines.join('\n\n')) + (o.confirm && o.confirm.text ? '<hr style="margin:10px 0">' + o.confirm.text : ''), { danger: true, ok: '仍要取消', fields: o.confirm && o.confirm.fields });
         if (!go) return null;
-        return PB.run(op, Object.assign({}, args, { signupOk: true }), Object.assign({}, o, { guard: null, confirm: null }));
+        return PB.run(op, Object.assign({}, args, { signupOk: true }, confirmArgs(o, go)), Object.assign({}, o, { guard: null, confirm: null }));
       }
     }
     if (o.confirm) {
-      const ok = await ui.ask(o.confirm.title, o.confirm.text, { danger: o.confirm.danger, ok: o.confirm.ok });
+      const ok = await ui.ask(o.confirm.title, o.confirm.text, { danger: o.confirm.danger, ok: o.confirm.ok, fields: o.confirm.fields });
       if (!ok) return null;
+      args = Object.assign({}, args, confirmArgs(o, ok));
     }
     const r = await PB.runMany([{ op: op, args: args }], o);
     if (!r) return null;
@@ -1736,9 +1777,11 @@
     setSync('busy', '儲存中…');
     try {
       const out = await PB.api.ops(ops);
+      const tu = performance.now();
       applyOut(out);
       setSync('ok');
       PB.render();
+      PB.perfUi(performance.now() - tu); // v4.48 計時：畫面重畫
       const ok = out.results.every((x) => x.ok);
       if (!o.quiet && out.notes && out.notes.length) ui.toast(out.notes.join('\n'), ok ? 'ok' : '', 6000);
       (out.warnings || []).forEach((w) => console.warn(w));
@@ -2007,12 +2050,14 @@
     setSync('busy', '更新中…');
     try {
       const b = await PB.api.boot();
+      const tu = performance.now();
       lastSync = Date.now();
       PB.stale = false;
       loadBoot(b);
       saveSnapshot();
       setSync('ok');
       PB.render();
+      PB.perfUi(performance.now() - tu); // v4.48 計時
       if (!silent) ui.toast('已更新');
     } catch (e) {
       if (['AUTH', 'NOT_STAFF', 'NO_ACCESS'].indexOf(e.code) >= 0) return handleError(e);
@@ -2043,6 +2088,7 @@
     }
     if (!PB.boot) document.getElementById('app').innerHTML = '<div class="loading"><span class="spin"></span>載入中…</div>';
     PB.api.boot().then((b) => {
+      const tu = performance.now();
       lastSync = Date.now();
       PB.stale = false;
       const first = !PB.boot;
@@ -2050,6 +2096,7 @@
       saveSnapshot();
       if (first) renderShell();
       PB.render();
+      PB.perfUi(performance.now() - tu); // v4.48 計時
       setSync('ok');
     }).catch((e) => {
       if (['AUTH', 'NOT_STAFF', 'NO_ACCESS'].indexOf(e.code) >= 0) return handleError(e);

@@ -874,6 +874,13 @@
 
   A.classNew = () => ui.form('2_課程班級', { onSaved: (id) => id && openClass(id) });
   A.classEdit = (d) => ui.form('2_課程班級', { id: d.id });
+  // v4.48（11/30 Imperfect，Tammy 回報）：未成班／取消開課多一個選項「空出的球面」，預設留空 → 排課馬上可以重排（不轉球敘）
+  const KEEP_OPTS = ['留空給我重排', '轉成球敘'];
+  const keepConfirm = (c0) => Object.assign({}, c0, {
+    text: c0.text.replace('場次全部取消、場地轉成球敘草稿', '場次全部取消').replace('<li>場次全部取消、場地轉成球敘草稿</li>', '<li>場次全部取消</li>'),
+    fields: [{ k: 'court', label: '空出的球面', t: 'enum', chips: true, req: true, opts: KEEP_OPTS, value: KEEP_OPTS[0], hint: '留空：排課看板上馬上空出來，可以直接重排；轉成球敘：照規則併入同時段球敘或新開一場（約 15 分鐘後）' }],
+    toArgs: (v) => ({ keepCourt: v.court !== KEEP_OPTS[1] }),
+  });
   A.classAct = async (d) => {
     const c = PB.get('2_課程班級', d.id);
     const x = m.cls(c);
@@ -881,7 +888,7 @@
       return PB.run('classAction', { id: d.id, action: '確認成班' }, { confirm: { title: '提早確認成班：' + m.singleLabel(c), text: '已付 ' + x.paid + ' 人（門檻 ' + x.min + '、上限 ' + x.limit + '）。<br>一般情況系統會在 ' + esc(fmtDT(x.decideAt)) + ' 自動判斷；提早確認只用在例外狀況。<br>確認後學員與教練會收到開課通知，之後取消不退費。', ok: '確認成班' } });
     }
     if (x.single && d.a === '未成班') {
-      return PB.run('classAction', { id: d.id, action: '未成班' }, { guard: [{ kind: 'class', id: d.id }], confirm: { title: '未成班：' + m.singleLabel(c), text: '這堂取消；已付學員會在 LINE 收到「改報其他堂／課程抵用金／退款」，3 天未回覆轉抵用金。', danger: true, ok: '設為未成班' } });
+      return PB.run('classAction', { id: d.id, action: '未成班' }, { guard: [{ kind: 'class', id: d.id }], confirm: keepConfirm({ title: '未成班：' + m.singleLabel(c), text: '這堂取消；已付學員會在 LINE 收到「改報其他堂／課程抵用金／退款」，3 天未回覆轉抵用金。', danger: true, ok: '設為未成班' }) });
     }
     // v4.32：決定日之前、或已付人數未達門檻也能按，先把狀況講清楚
     const early = !x.single && x.decide && today() < x.decide ? '<div class="note warn" style="margin-bottom:8px">還沒到決定日 ' + esc(fmtD(x.decide)) + '：提早' + (d.a === '未成班' ? '決定不開' : '確認成班') + '。</div>' : '';
@@ -890,7 +897,7 @@
       return PB.run('classAction', { id: d.id, action: '確認成班' }, { confirm: { title: '確認成班：' + m.classLabel(c), text: early + short + '已付首堂 ' + x.paid + ' 人（門檻 ' + x.min + '、上限 ' + x.limit + '）。<br>系統會開尾款、入帳堂數、把彈性場地轉成球敘草稿，並通知學員開課。還沒額滿時學員仍可報名到上限（付全額）。<br><b>請先確認開課日期、教練、場地都已定案。</b>', ok: '確認成班' } });
     }
     if (d.a === '未成班') {
-      return PB.run('classAction', { id: d.id, action: '未成班' }, { guard: [{ kind: 'class', id: d.id }], confirm: { title: '未成班：' + m.classLabel(c), text: early + '場次全部取消、場地轉成球敘草稿；已付學員會在 LINE 收到「順延／轉班／退款」三選項。', danger: true, ok: '設為未成班' } });
+      return PB.run('classAction', { id: d.id, action: '未成班' }, { guard: [{ kind: 'class', id: d.id }], confirm: keepConfirm({ title: '未成班：' + m.classLabel(c), text: early + '場次全部取消、場地轉成球敘草稿；已付學員會在 LINE 收到「順延／轉班／退款」三選項。', danger: true, ok: '設為未成班' }) });
     }
     // v3.5：確定開課 → 改回籌備中／取消開課（取消開課＝開班動作「未成班」）
     if (d.a === '改回籌備中') {
@@ -899,7 +906,7 @@
     if (d.a === '取消開課') {
       const txt = x.single ? '這一堂取消；已付學員會在 LINE 收到「改報其他堂／課程抵用金／退款」，3 天未回覆轉抵用金。教練會收到通知。'
         : '這一期不開了：<ul style="margin:6px 0 0;padding-left:18px"><li>場次全部取消、場地轉成球敘草稿</li><li>還沒付的尾款作廢、已入帳的堂數沖回</li><li>已付款的學員在 LINE 選「順延／轉班／退款」；沒付款的報名直接取消</li><li>學員與教練會收到「課程取消」通知</li></ul>';
-      return PB.run('classAction', { id: d.id, action: '未成班' }, { guard: [{ kind: 'class', id: d.id }], confirm: { title: '取消開課：' + (x.single ? m.singleLabel(c) : m.classLabel(c)), text: txt, danger: true, ok: '取消開課' } });
+      return PB.run('classAction', { id: d.id, action: '未成班' }, { guard: [{ kind: 'class', id: d.id }], confirm: keepConfirm({ title: '取消開課：' + (x.single ? m.singleLabel(c) : m.classLabel(c)), text: txt, danger: true, ok: '取消開課' }) });
     }
     const v = await ui.ask('順延：' + m.classLabel(c), '最多順延 1 次；已報名的學員自動帶到新日期並收到通知。', { fields: [{ k: 'date', label: '順延到', t: 'date', req: true, hint: '要是上課時段的「可用」日' }], ok: '順延' });
     if (v) PB.run('classAction', { id: d.id, action: '順延', date: v.date });

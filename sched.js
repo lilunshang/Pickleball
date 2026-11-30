@@ -1,6 +1,7 @@
 ﻿/**
  * 理論上匹克球｜營運工作台：排課看板 sched.js（v4.12 2026/11/10：從管理後台移到營運工作台，行政客服、管理層可用；合作方案的場租／分潤只有管理層看得到）
  * v2.6（2026/10/27：每格可排 專項／期制課程／球敘）
+ * v4.48（2026/11/30）：取消送出就空出格子（球敘已送出取消、課程選「留空給我重排」的未成班／取消開課），不必等排程
  * v4.44（2026/11/30）：「時段表格｜月曆」切換（記住上次選的）— 月曆＝據點整個月，每天顯示時段 × 球面的小格（點格子＝原本的放置／修改），點日期在下方展開當天大格＋清空這天草稿；手機月曆只顯示小方塊與已排／可排；「全部據點」只看每天各據點已排／可排
  * v4.40（2026/11/27）：已發布（鎖定）的課程／球敘格點下去直接打開課表同一個明細，可做課表上的所有操作
  * v4.1（2026/11/02）：球敘格可選「程度」（0_程度，空白＝不指定；學員報名頁顯示建議程度、不擋報名）；程度不同的球敘格發布時分成不同場
@@ -78,6 +79,12 @@
     return PB.rows('2_球敘場次').filter((g) => str(g['時段']) === slotId && str(g['狀態']) !== '取消' && day(g['日期']) && day(g['日期']) < d)
       .sort((a, b) => byKey(day(b['日期']), day(a['日期'])))[0] || {};
   }
+  // v4.48（11/30 Imperfect，Tammy 回報）：按了取消就把格子空出來，不用等排程（約 15 分鐘）
+  //   球敘：已送出取消（取消請求時間）＝已取消；課程：開班動作「未成班留空」／「場地取消」還沒處理 → 場次不佔球面、不佔教練
+  const FREEING_ACTS = ['未成班留空', '場地取消'];
+  const gameGone = (g) => str(g['狀態']) === '取消' || !!str(g['取消請求時間']);
+  const classFreeing = (c) => !!c && FREEING_ACTS.indexOf(str(c['開班動作'])) >= 0 && !str(c['開班處理時間']);
+  const sesGone = (x) => ['取消', '改期'].indexOf(str(x['場次狀態'])) >= 0 || classFreeing(PB.get('2_課程班級', x['班級']));
   const legacyDraft = (g) => { if (str(g['狀態']) !== '草稿' || str(g['開放報名時間'])) return false; const x = m.game(g); return !(x.active.length + x.wait.length + x.walkin.length); };
 
   // ---------------- 草稿（已存＋還沒存的變更；全部月份，期制會跨月） ----------------
@@ -99,7 +106,7 @@
   function occ(slot, d, cid) {
     const st = str(slot['開始時間']);
     const en = str(slot['結束時間']);
-    const sess = (PB.ix.sesByDay[d] || []).filter((s) => str(s['使用場地']) === cid && ['取消', '改期'].indexOf(str(s['場次狀態'])) < 0 && overlap(st, en, s['開始時間'], s['結束時間']));
+    const sess = (PB.ix.sesByDay[d] || []).filter((s) => str(s['使用場地']) === cid && !sesGone(s) && overlap(st, en, s['開始時間'], s['結束時間']));
     if (sess.length) {
       const c = PB.get('2_課程班級', sess[0]['班級']);
       const single = m.isSingle(c);
@@ -108,7 +115,7 @@
       const makeup = !single && total && no > total;
       return { lock: { course: true, single: single, label: c ? str(c['課程名稱']) : '課程', sub: single ? '專項・已發布' : makeup ? '期末補課堂' : (no ? '第 ' + no + '/' + total + ' 堂' : '期制 ' + str(c && c['期別'])), why: '已有課程「' + (c ? m.classLabel(c) : '') + '」' + (makeup ? '的期末補課堂' : '') + '，先結束放置再點這格處理。', open: c ? (single ? { act: 'openClass', id: str(c['班級ID']) } : { act: 'openSes', id: str(sess[0]['場次ID']) }) : null } };
     }
-    const games = (PB.ix.gameByDay[d] || []).filter((g) => str(g['狀態']) !== '取消' && split(g['使用場地']).indexOf(cid) >= 0 && overlap(st, en, g['開始時間'], g['結束時間']));
+    const games = (PB.ix.gameByDay[d] || []).filter((g) => !gameGone(g) && split(g['使用場地']).indexOf(cid) >= 0 && overlap(st, en, g['開始時間'], g['結束時間']));
     const legacy = games.filter(legacyDraft);
     const hard = games.filter((g) => !legacyDraft(g));
     if (hard.length) {
@@ -196,7 +203,7 @@
     const st = str(slot['開始時間']);
     const en = str(slot['結束時間']);
     const vid = str(slot['據點']);
-    const g = (PB.ix.gameByDay[d] || []).find((o) => str(o['狀態']) !== '取消' && str(o['據點']) !== vid && overlap(st, en, o['開始時間'], o['結束時間']) &&
+    const g = (PB.ix.gameByDay[d] || []).find((o) => !gameGone(o) && str(o['據點']) !== vid && overlap(st, en, o['開始時間'], o['結束時間']) &&
       (PB.ix.dutyByGame[str(o['球敘ID'])] || []).some((du) => str(du['人員']) === hostId));
     if (g) return '同時段已在' + m.venueName(g['據點']) + '主持' + m.gameTypeName(g['球敘類型']);
     const D = M.D;
@@ -240,7 +247,7 @@
     if (un) return fmtD(d) + ' 登記不可排';
     const st = str(slot['開始時間']);
     const en = str(slot['結束時間']);
-    const s = (PB.ix.sesByDay[d] || []).find((x) => str(x['授課教練']) === coachId && ['取消', '改期'].indexOf(str(x['場次狀態'])) < 0 && overlap(st, en, x['開始時間'], x['結束時間']));
+    const s = (PB.ix.sesByDay[d] || []).find((x) => str(x['授課教練']) === coachId && !sesGone(x) && overlap(st, en, x['開始時間'], x['結束時間']));
     if (s) return fmtD(d) + ' 已排 ' + m.venueName(s['據點']);
     const D = M.D;
     const hit = Object.keys(D).find((k2) => {
