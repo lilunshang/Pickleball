@@ -32,7 +32,7 @@
   /** 課程一堂的狀態（以班級為準；這一堂上完＝已結束） */
   function sesStatus(s, c) {
     const sst = str(s['場次狀態']);
-    const cst = str(c['課程狀態']);
+    const cst = m.clsSt(c); // v4.49：按過確認成班／取消就是新狀態
     if (sst === '取消' || CLASS_ST[cst] === OFF) return OFF;
     if (sst === '已完成') return '已結束';
     return CLASS_ST[cst] || '招生中';
@@ -40,14 +40,14 @@
   /** 球敘狀態：草稿／招生中（開放報名、額滿）／已成班（通過成團檢查）／已結束／取消 */
   function gameStatus(g) {
     const st = str(g['狀態']);
-    if (st === '取消') return OFF;
+    if (m.gameOff(g)) return OFF; // v4.49：送出取消就顯示取消
     if (st === '草稿') return '草稿';
     if (st === '已結束' || day(g['日期']) < today()) return '已結束';
     if (PB.GAME_FORM_AUTO && str(g['成團檢查時間'])) return '已成班'; // v4.43：不判斷成團時一律「招生中」
     return '招生中';
   }
   /** 期制班整期狀態 */
-  const termStatus = (c) => CLASS_ST[str(c['課程狀態'])] || '招生中';
+  const termStatus = (c) => CLASS_ST[m.clsSt(c)] || '招生中';
 
   // ---------------- 資料 ----------------
   const isPrivate = (c) => m.isPrivate(c); // v4.9：包班也算私人課程

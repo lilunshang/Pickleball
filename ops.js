@@ -73,7 +73,7 @@
       });
       games.forEach((g) => {
         const x = m.game(g);
-        const off = str(g['狀態']) === '取消';
+        const off = m.gameOff(g);
         if (!off) people += x.active.length;
         const hosts = x.hosts.map((h) => esc(h.name) + (h.in ? ' ✓' : '')).join('、');
         if (!hosts && !off && !x.hostless) noStaff += 1; // v3.7：無場主球敘不算未排
@@ -199,13 +199,13 @@
   });
   q({
     id: 'decide', title: '待確認成班（期制班）', hint: '決定日（開課前 7 天）到了，或已付首堂達人數上限',
-    items: () => PB.rows('2_課程班級').map((c) => m.cls(c)).filter((x) => !x.single && (x.canDecide || x.pending)),
-    row: (x) => row({ act: 'openClass', id: x.c['班級ID'], t: esc(m.classLabel(x.c)) + (x.pending ? ' <span class="badge info">排程處理中</span>' : ''), s: esc(m.venueName(x.c['據點']) + '・' + m.classWhen(x.c) + '・預定開課 ' + fmtD(x.c['開課日期'])), r: progress(x) + (x.wait.length ? '<span class="badge warn">候補 ' + x.wait.length + '</span>' : '') }),
+    items: () => PB.rows('2_課程班級').map((c) => m.cls(c)).filter((x) => !x.single && x.canDecide), // v4.49：按過確認成班／未成班就離開清單
+    row: (x) => row({ act: 'openClass', id: x.c['班級ID'], t: esc(m.classLabel(x.c)), s: esc(m.venueName(x.c['據點']) + '・' + m.classWhen(x.c) + '・預定開課 ' + fmtD(x.c['開課日期'])), r: progress(x) + (x.wait.length ? '<span class="badge warn">候補 ' + x.wait.length + '</span>' : '') }),
   });
   q({
-    id: 'singleLate', title: '專項課：已過決定時間仍未處理', hint: '正常會在上課前 3 天 12:00 自動判斷成班；還在籌備中表示排程沒處理到，請手動確認成班或設為未成班',
+    id: 'singleLate', title: '專項課：要人工決定成班', hint: '要靠補課生才達門檻（請管理層決定），或自動判斷沒有完成：請手動確認成班或設為未成班',
     items: () => PB.rows('2_課程班級').map((c) => m.cls(c)).filter((x) => x.late && day(x.c['開課日期']) >= today()).sort((a, b) => byKey(day(a.c['開課日期']), day(b.c['開課日期']))),
-    row: (x) => row({ act: 'openClass', id: x.c['班級ID'], t: esc(m.singleLabel(x.c)) + (x.pending ? ' <span class="badge info">排程處理中</span>' : ''), s: esc(m.venueName(x.c['據點']) + '・決定時間 ' + fmtDT(x.decideAt)), r: progress(x) }),
+    row: (x) => row({ act: 'openClass', id: x.c['班級ID'], t: esc(m.singleLabel(x.c)) + (x.holdDecide ? ' <span class="badge warn">靠補課生達門檻</span>' : ''), s: esc(m.venueName(x.c['據點']) + '・決定時間 ' + fmtDT(x.decideAt)), r: progress(x) }),
   });
   q({
     id: 'creditTodo', title: '選了抵用金、還沒轉入', hint: '未成班時學員在 LINE 選「課程抵用金」：核對已付金額後按「轉抵用金」',
@@ -618,7 +618,7 @@
       return c && ['籌備中', '確定開課', '進行中'].indexOf(str(c['課程狀態'])) >= 0;
     }
     const g = PB.get('2_球敘場次', r['球敘']);
-    return g && fut(g['日期']) && ['開放報名', '已額滿'].indexOf(str(g['狀態'])) >= 0;
+    return g && fut(g['日期']) && ['開放報名', '已額滿'].indexOf(str(g['狀態'])) >= 0 && !m.gameOff(g);
   }
   function progress(x) {
     const pct = Math.min(100, Math.round((x.paid / x.limit) * 100));
@@ -641,7 +641,7 @@
       const rule = CLASS_GROUPS[g];
       if (rule === 'single') return singleList(p, v, kw);
       // 期制班（專項課在「專項課」分頁；全部／已結束／未成班兩種都列）
-      let list = PB.rows('2_課程班級').filter((c) => (!rule || rule.indexOf(str(c['課程狀態'])) >= 0) && (g !== '招生中' && g !== '進行中' || !m.isSingle(c)));
+      let list = PB.rows('2_課程班級').filter((c) => (!rule || rule.indexOf(m.clsSt(c)) >= 0) && (g !== '招生中' && g !== '進行中' || !m.isSingle(c)));
       if (v) list = list.filter((c) => str(c['據點']) === v);
       if (kw) list = list.filter((c) => (m.label('2_課程班級', c) + m.staffName(c['主教練'])).toLowerCase().indexOf(kw) >= 0);
       list.sort((a, b) => byKey(day(a['開課日期']) || '9', day(b['開課日期']) || '9'));
@@ -650,7 +650,7 @@
       const rows = list.map((c) => {
         const x = m.cls(c);
         if (x.single) return singleRow(x);
-        return row({ act: 'openClass', id: c['班級ID'], t: esc(m.classLabel(c)) + ' ' + m.classBadge(x.st) + (x.pending ? ' <span class="badge info">排程處理中</span>' : ''), s: esc(m.venueName(c['據點']) + '・' + m.classWhen(c) + '・教練 ' + (m.staffName(c['主教練']) || '未定') + '・' + (x.st === '籌備中' ? '預定開課 ' : '開課 ') + fmtD(c['開課日期'])), r: x.st === '籌備中' ? progress(x) : '<span class="badge">' + x.done + '／' + x.total + ' 堂</span><span class="badge">' + m.stuCount(x) + '</span>' });
+        return row({ act: 'openClass', id: c['班級ID'], t: esc(m.classLabel(c)) + ' ' + m.classBadge(x.st), s: esc(m.venueName(c['據點']) + '・' + m.classWhen(c) + '・教練 ' + (m.staffName(c['主教練']) || '未定') + '・' + (x.st === '籌備中' ? '預定開課 ' : '開課 ') + fmtD(c['開課日期'])), r: x.st === '籌備中' ? progress(x) : '<span class="badge">' + x.done + '／' + x.total + ' 堂</span><span class="badge">' + m.stuCount(x) + '</span>' });
       }).join('');
       return top + card(rows || ui.empty('沒有符合的班級'));
     },
@@ -688,7 +688,7 @@
   }
   function singleRow(x) {
     const c = x.c;
-    return row({ act: 'openClass', id: c['班級ID'], when: m.hm(c['開始時間']) + '<small>' + m.hm(c['結束時間']).slice(0, 5) + '</small>', t: esc(c['課程名稱']) + ' ' + (str(c['程度']) ? '<span class="badge">' + esc(m.levelName(c['程度'])) + '</span> ' : '') + m.classBadge(x.st) + (x.notOpen ? ' <span class="badge">' + esc(fmtDT(x.openAt)) + ' 開放</span>' : '') + (x.pending ? ' <span class="badge info">排程處理中</span>' : '') + (x.late ? ' <span class="badge bad">已過決定時間</span>' : ''), s: esc(m.venueName(c['據點']) + '・' + m.courtName(c['使用場地']) + '・教練 ' + (m.staffName(c['主教練']) || '未定')), r: x.st === '籌備中' ? progress(x) : '<span class="badge">' + m.stuCount(x, x.limit) + '</span>' });
+    return row({ act: 'openClass', id: c['班級ID'], when: m.hm(c['開始時間']) + '<small>' + m.hm(c['結束時間']).slice(0, 5) + '</small>', t: esc(c['課程名稱']) + ' ' + (str(c['程度']) ? '<span class="badge">' + esc(m.levelName(c['程度'])) + '</span> ' : '') + m.classBadge(x.st) + (x.notOpen ? ' <span class="badge">' + esc(fmtDT(x.openAt)) + ' 開放</span>' : '') + (x.late ? ' <span class="badge bad">' + (x.holdDecide ? '待決定成班' : '待手動確認成班') + '</span>' : ''), s: esc(m.venueName(c['據點']) + '・' + m.courtName(c['使用場地']) + '・教練 ' + (m.staffName(c['主教練']) || '未定')), r: x.st === '籌備中' ? progress(x) : '<span class="badge">' + m.stuCount(x, x.limit) + '</span>' });
   }
   PB.inputs.lvFilter = (v) => PB.setParam('lv', v);
   A.param = (d) => PB.setParam(d.k, d.v);
@@ -738,15 +738,15 @@
     const decideHint = isPre && !canAct ? '請先填好開課日期與上課時段' : '';
     const acts = [];
     if (isPre && PB.forms['2_課程班級']) {
-      acts.push(ui.btn('確認成班', 'classAct', { id: id, a: '確認成班' }, 'pri' + (canAct && !x.pending ? '' : '" disabled title="' + esc(decideHint || '排程處理中'))));
-      acts.push(ui.btn('順延', 'classAct', { id: id, a: '順延' }, (num(c['順延次數']) >= (PB.cfg.maxPostpone || 1) || x.pending ? '" disabled title="已順延過或處理中' : '')));
-      acts.push(ui.btn('未成班', 'classAct', { id: id, a: '未成班' }, 'bad' + (canAct && !x.pending ? '' : '" disabled title="' + esc(decideHint || '排程處理中'))));
+      acts.push(ui.btn('確認成班', 'classAct', { id: id, a: '確認成班' }, 'pri' + (canAct && !x.pending ? '' : '" disabled title="' + esc(decideHint || '剛變更過，請稍後再操作'))));
+      acts.push(ui.btn('順延', 'classAct', { id: id, a: '順延' }, (num(c['順延次數']) >= (PB.cfg.maxPostpone || 1) || x.pending ? '" disabled title="已順延過，或剛變更過，請稍後再操作' : '')));
+      acts.push(ui.btn('未成班', 'classAct', { id: id, a: '未成班' }, 'bad' + (canAct && !x.pending ? '' : '" disabled title="' + esc(decideHint || '剛變更過，請稍後再操作'))));
       if (str(c['彈性場地'])) acts.push(ui.btn('用彈性場地加開一班', 'copyClass', { id: id }));
     }
     // v3.5：確定開課、還沒上課 → 改回籌備中／取消開課
     if (x.st === '確定開課' && PB.forms['2_課程班級'] && !classStarted(x)) {
-      acts.push(ui.btn('改回籌備中', 'classAct', { id: id, a: '改回籌備中' }, (x.pending ? '" disabled title="排程處理中' : '')));
-      acts.push(ui.btn('取消開課', 'classAct', { id: id, a: '取消開課' }, 'bad' + (x.pending ? '" disabled title="排程處理中' : '')));
+      acts.push(ui.btn('改回籌備中', 'classAct', { id: id, a: '改回籌備中' }, (x.pending ? '" disabled title="剛變更過，請稍後再操作' : '')));
+      acts.push(ui.btn('取消開課', 'classAct', { id: id, a: '取消開課' }, 'bad' + (x.pending ? '" disabled title="剛變更過，請稍後再操作' : '')));
     }
     if (['籌備中', '確定開課', '進行中'].indexOf(x.st) >= 0) acts.push(ui.btn('後台報名', 'sigNew', { type: '課程', target: id }, '', 'plus'));
     acts.push(ui.btn('報名連結', 'copyLink', { type: '課程', id: id }, 'ghost', 'link'));
@@ -756,7 +756,7 @@
     if (x.sigs.some(tfCanMove)) acts.push(ui.btn('移班', 'tfGroup', { type: '課程', id: id }, 'ghost')); // v4.33
     if (canDeleteClass(x)) acts.push(ui.btn('刪除班級', 'classDelete', { id: id }, 'bad'));
     const info = kv([
-      ['狀態', m.classBadge(x.st) + (x.pending ? ' <span class="badge info">「' + esc(c['開班動作']) + '」排程處理中</span>' : '')],
+      ['狀態', m.classBadge(x.st)], // v4.49：直接顯示操作後的狀態
       ['據點', esc(m.venueName(c['據點']) + '・' + m.courtName(c['使用場地'])) + (str(c['彈性場地']) ? '<br><span class="mut">彈性場地：' + esc(m.courtName(c['彈性場地'])) + '（決定日前保留）</span>' : '')],
       ['時間', esc(m.classWhen(c))],
       [isPre ? '預定開課' : '開課', esc(fmtD(c['開課日期'])) + (isPre ? ' <span class="mut">（學員看不到）・決定日 ' + esc(fmtD(x.decide)) + '</span>' : '') + (day(c['原開課日期']) ? '<br><span class="mut">原開課日 ' + esc(fmtD(c['原開課日期'])) + '（已順延 ' + num(c['順延次數']) + ' 次）</span>' : '')],
@@ -768,7 +768,7 @@
       ['進度', isPre ? '' : esc(x.done + '／' + x.total + ' 堂' + (x.next ? '・下一堂 ' + fmtD(x.next['日期']) : ''))],
       ['備註', esc(c['備註'])],
     ]);
-    const result = str(c['開班處理結果']) ? '<div class="note' + (/未處理|失敗|不足/.test(str(c['開班處理結果'])) ? ' warn' : '') + '" style="margin-top:8px">系統處理結果：' + esc(c['開班處理結果']) + '</div>' : '';
+    const result = classIssue(c); // v4.49：不顯示「系統處理結果」，只在沒做成／要人決定時提醒
     const hint = isPre && decideHint ? '<div class="note" style="margin-top:8px">' + esc(decideHint) + '</div>' : '';
     const sigList = (list, label, extra) => list.length ? sec(label, list.length + ' 人') + card(list.map((r) => sigRow(r, extra)).join('')) : '';
     const cancelled = x.sigs.filter((r) => str(r['報名狀態']) === '已取消');
@@ -780,10 +780,18 @@
     }).join('');
     return '<div class="acts">' + acts.join('') + '</div>' + info + result + hint +
       sigList(x.active, '已報名', 'class') + sigList(x.hold, '保留中（順延）', 'class') + sigList(x.wait, '候補', 'class') +
-      sec('上課場次', x.ses.length + ' 堂') + card(ses || ui.empty(isPre ? '場次產生中（約 ' + PB.cfg.scanMin + ' 分鐘）' : '沒有場次')) +
+      sec('上課場次', x.ses.length + ' 堂') + card(ses || ui.empty(isPre ? '場次產生中' : '沒有場次')) +
       (cancelled.length ? '<details style="margin-top:12px"><summary class="mut">已取消 ' + cancelled.length + ' 筆</summary>' + card(cancelled.map((r) => sigRow(r)).join('')) + '</details>' : '');
   }
 
+  /** v4.49：開班動作沒做成（未處理：…／失敗）或要管理層決定 → 黃色提醒；其他（處理中、成功）不顯示 */
+  function classIssue(c) {
+    const r = str(c['開班處理結果']);
+    const done = !!str(c['開班處理時間']);
+    if (/^待人工決定/.test(r)) return '<div class="note warn" style="margin-top:8px">需要管理層決定：' + esc(r.replace(/^待人工決定[：:]?/, '')) + '</div>';
+    if (done && /未處理|失敗/.test(r)) return '<div class="note warn" style="margin-top:8px">上次操作沒有完成：' + esc(r.replace(/^未處理[：:]?/, '')) + '</div>';
+    return '';
+  }
   /** v3.5：已經開始上課（有已完成／已點名的場次或出缺勤） */
   function classStarted(x) {
     return x.ses.some((s) => str(s['場次狀態']) === '已完成' || str(s['點名確認時間']) || (PB.ix.attBySes[str(s['場次ID'])] || []).length);
@@ -796,7 +804,7 @@
   A.classDelete = async (d) => {
     const c = PB.get('2_課程班級', d.id);
     const x = m.cls(c);
-    const v = await ui.ask('刪除班級：' + m.classLabel(c), '只用在<b>建錯、根本不存在</b>的班級：班級和 ' + x.ses.length + ' 堂場次會從資料庫刪除，不能復原（日曆事件約 15 分鐘內移除）。<br>真的有開但不開了，請用「未成班」或把課程狀態改成「取消」，紀錄才會保留。', { fields: [{ k: 'note', label: '刪除原因', t: 'text', req: true, hint: '例：誤建，實際沒有這堂課' }], danger: true, ok: '刪除' });
+    const v = await ui.ask('刪除班級：' + m.classLabel(c), '只用在<b>建錯、根本不存在</b>的班級：班級和 ' + x.ses.length + ' 堂場次會從資料庫刪除，不能復原（日曆事件會一併移除）。<br>真的有開但不開了，請用「未成班」或把課程狀態改成「取消」，紀錄才會保留。', { fields: [{ k: 'note', label: '刪除原因', t: 'text', req: true, hint: '例：誤建，實際沒有這堂課' }], danger: true, ok: '刪除' });
     if (!v) return;
     PB.run('classDelete', { id: d.id, note: v.note });
   };
@@ -809,10 +817,10 @@
     const acts = [];
     const can = !!PB.forms['2_課程班級'];
     if (isPre && can) {
-      acts.push(ui.btn('提早確認成班', 'classAct', { id: id, a: '確認成班' }, 'pri' + (x.pending ? '" disabled title="排程處理中' : '')));
-      acts.push(ui.btn('未成班（取消這堂）', 'classAct', { id: id, a: '未成班' }, 'bad' + (x.pending ? '" disabled title="排程處理中' : '')));
+      acts.push(ui.btn('提早確認成班', 'classAct', { id: id, a: '確認成班' }, 'pri' + (x.pending ? '" disabled title="剛變更過，請稍後再操作' : '')));
+      acts.push(ui.btn('未成班（取消這堂）', 'classAct', { id: id, a: '未成班' }, 'bad' + (x.pending ? '" disabled title="剛變更過，請稍後再操作' : '')));
     }
-    if (x.st === '確定開課' && can && !classStarted(x)) acts.push(ui.btn('取消開課', 'classAct', { id: id, a: '取消開課' }, 'bad' + (x.pending ? '" disabled title="排程處理中' : ''))); // v3.5
+    if (x.st === '確定開課' && can && !classStarted(x)) acts.push(ui.btn('取消開課', 'classAct', { id: id, a: '取消開課' }, 'bad' + (x.pending ? '" disabled title="剛變更過，請稍後再操作' : ''))); // v3.5
     if (['籌備中', '確定開課'].indexOf(x.st) >= 0) acts.push(ui.btn('後台報名', 'sigNew', { type: '課程', target: id }, '', 'plus'));
     acts.push(ui.btn('報名連結', 'copyLink', { type: '課程', id: id }, 'ghost', 'link'));
     if (ses) acts.push(ui.btn('場次', 'openSes', { id: ses['場次ID'] }, 'ghost'));
@@ -822,9 +830,9 @@
     if (x.sigs.some(tfCanMove)) acts.push(ui.btn('移班', 'tfGroup', { type: '課程', id: id }, 'ghost')); // v4.33
     if (canDeleteClass(x)) acts.push(ui.btn('刪除班級', 'classDelete', { id: id }, 'bad'));
     const spec = PB.get('0_專項', c['專項']);
-    const decideTxt = isPre ? (x.late ? '<span class="badge bad">已過 ' + esc(fmtDT(x.decideAt)) + '，排程還沒處理</span>' : x.lateAuto ? esc(fmtDT(x.decideAt)) + ' 開放報名就自動成班（開課前 72 小時內才開放，不看人數）' : esc(fmtDT(x.decideAt)) + ' 系統自動判斷（已付達 ' + x.min + ' 人成班）') : ''; // v4.45
+    const decideTxt = isPre ? (x.holdDecide ? '<span class="badge warn">靠補課生才達門檻，請管理層決定</span>' : x.late ? '<span class="badge bad">已過 ' + esc(fmtDT(x.decideAt)) + '，請手動確認成班或設為未成班</span>' : x.lateAuto ? esc(fmtDT(x.decideAt)) + ' 開放報名就自動成班（開課前 72 小時內才開放，不看人數）' : esc(fmtDT(x.decideAt)) + ' 系統自動判斷（已付達 ' + x.min + ' 人成班）') : ''; // v4.45
     const info = kv([
-      ['狀態', m.classBadge(x.st) + (x.pending ? ' <span class="badge info">「' + esc(c['開班動作']) + '」排程處理中</span>' : '')],
+      ['狀態', m.classBadge(x.st)], // v4.49：直接顯示操作後的狀態
       ['專項', esc(str(c['課程名稱'])) + (spec && str(spec['說明']) ? '<br><span class="mut">' + esc(spec['說明']) + '</span>' : '')],
       ['建議程度', esc(m.levelName(c['程度']) || '不限') + ' <span class="mut">（不擋報名）</span>'],
       ['上課', esc(fmtD(c['開課日期']) + ' ' + m.hm(c['開始時間'], c['結束時間']))],
@@ -838,7 +846,7 @@
       ['備註', esc(c['備註'])],
     ]);
     const rule = '<div class="note" style="margin-top:8px">' + (isPre ? '成班前學員可在 LINE 取消（未付直接取消、已付轉抵用金）。未成班：學員選改報／抵用金／退款，3 天未回覆轉抵用金。' : '已成班：不退費，可「換人」上課；生病等特殊狀況由客服個別處理。單堂課沒有請假與補課（期制課學員可以補課到專項課）。') + '</div>';
-    const result = str(c['開班處理結果']) ? '<div class="note' + (/未處理|失敗|不足/.test(str(c['開班處理結果'])) ? ' warn' : '') + '" style="margin-top:8px">系統處理結果：' + esc(c['開班處理結果']) + '</div>' : '';
+    const result = classIssue(c); // v4.49：不顯示「系統處理結果」，只在沒做成／要人決定時提醒
     const sigList = (list, label) => list.length ? sec(label, list.length + ' 人') + card(list.map((r) => sigRow(r, 'class')).join('')) : '';
     const cancelled = x.sigs.filter((r) => str(r['報名狀態']) === '已取消');
     // v3.8（10/31）：期制課補課到這堂的學員（不另外收費、佔名額、算成班人數）
@@ -878,7 +886,7 @@
   const KEEP_OPTS = ['留空給我重排', '轉成球敘'];
   const keepConfirm = (c0) => Object.assign({}, c0, {
     text: c0.text.replace('場次全部取消、場地轉成球敘草稿', '場次全部取消').replace('<li>場次全部取消、場地轉成球敘草稿</li>', '<li>場次全部取消</li>'),
-    fields: [{ k: 'court', label: '空出的球面', t: 'enum', chips: true, req: true, opts: KEEP_OPTS, value: KEEP_OPTS[0], hint: '留空：排課看板上馬上空出來，可以直接重排；轉成球敘：照規則併入同時段球敘或新開一場（約 15 分鐘後）' }],
+    fields: [{ k: 'court', label: '空出的球面', t: 'enum', chips: true, req: true, opts: KEEP_OPTS, value: KEEP_OPTS[0], hint: '留空：排課看板上馬上空出來，可以直接重排；轉成球敘：照規則併入同時段球敘或新開一場' }],
     toArgs: (v) => ({ keepCourt: v.court !== KEEP_OPTS[1] }),
   });
   A.classAct = async (d) => {
@@ -1526,7 +1534,7 @@
     const left = sum(bx.filter((v) => !v.y.voided), (v) => Math.max(0, v.y.left));
     const info = kv([
       ['類型', esc(m.typeName(c['課程類型'])) + ' <span class="badge">不公開</span>'],
-      ['狀態', m.classBadge(x.st) + (x.pending && /^私人課程通知/.test(str(c['開班動作'])) ? ' <span class="badge info">LINE 通知排程中</span>' : '')],
+      ['狀態', m.classBadge(x.st)],
       ['聯絡人', contact ? esc(m.stuName(contact)) + ' ' + ui.tel(m.phone(PB.get('1_學員', contact))) : ''],
       ['據點', esc(m.venueName(c['據點']) + '・' + m.courtName(c['使用場地']))],
       ['時間', esc(m.classWhen(c))],
@@ -1693,7 +1701,7 @@
   function openTargets() {
     const t = today();
     // v4.33（11/25 Tammy）：修正 — 球敘那行的註解把 .sort().map() 一起註解掉，學員頁「＋報名」只剩課程可選（v4.14 起）
-    const gs = PB.rows('2_球敘場次').filter((g) => day(g['日期']) >= t && ['開放報名', '已額滿'].indexOf(str(g['狀態'])) >= 0 && !m.isCharter(g)) // v4.14：包場不能後台報名
+    const gs = PB.rows('2_球敘場次').filter((g) => day(g['日期']) >= t && ['開放報名', '已額滿'].indexOf(str(g['狀態'])) >= 0 && !m.gameOff(g) && !m.isCharter(g)) // v4.14：包場不能後台報名
       .sort((a, b) => byKey(day(a['日期']) + str(a['開始時間']), day(b['日期']) + str(b['開始時間'])))
       .map((g) => ({ type: '球敘', id: g['球敘ID'], l: '球敘｜' + m.label('2_球敘場次', g) + (str(g['狀態']) === '已額滿' ? '｜已額滿' : '') }));
     const cls = PB.rows('2_課程班級').filter((c) => ['籌備中', '確定開課', '進行中'].indexOf(str(c['課程狀態'])) >= 0 && !(m.isSingle(c) && day(c['開課日期']) < t))
@@ -1943,7 +1951,7 @@
     }).join('');
     return '<div class="acts">' + acts.join('') + '</div>' + kv([
       ['狀態', st === '取消' ? '<span class="badge bad">停課</span>' : '<span class="badge ' + (st === '已完成' ? 'ok' : '') + '">' + esc(st) + '</span>' + (st === '已完成' && str(s['點名確認時間']) ? ' <span class="mut">' + esc(m.staffName(s['點名確認人']) + ' ' + fmtDT(s['點名確認時間'])) + '</span>' : '')],
-      ['班級', esc(m.classLabel(c)) + ' ' + m.classBadge(str(c && c['課程狀態']))],
+      ['班級', esc(m.classLabel(c)) + ' ' + m.classBadge(c ? m.clsSt(c) : '')],
       ['時間', esc(fmtD(s['日期']) + ' ' + m.hm(s['開始時間'], s['結束時間']))],
       ['地點', esc(m.venueName(s['據點']) + '・' + m.courtName(s['使用場地']))],
       ['教練', esc(m.staffName(s['授課教練']) || '未排')],
@@ -1994,7 +2002,7 @@
         if (single && n >= x.limit) return null; // 專項課額滿不列
         if (fromSingle && (!single || str(c['班級ID']) === str(fromCls['班級ID']) || (str(fromCls['程度']) && str(c['程度']) && str(c['程度']) !== str(fromCls['程度'])))) return null; // v4.42
         const same = fromCls && (single ? str(c['程度']) === str(fromCls['程度']) : str(c['課程類型']) === str(fromCls['課程類型']) && str(c['程度']) === str(fromCls['程度']));
-        const tag = single ? '【專項】' + str(c['課程名稱']) + (str(c['課程狀態']) === '籌備中' ? '（待成班）' : '') + '｜' : '';
+        const tag = single ? '【專項】' + str(c['課程名稱']) + (m.clsSt(c) === '籌備中' ? '（待成班）' : '') + '｜' : '';
         return { id: s['場次ID'], same: same, here: !fromSes || str(s['據點']) === str(fromSes['據點']), l: (same ? '★ ' : '') + tag + m.sesLabel(s) + '｜' + m.venueName(s['據點']) + '｜' + n + '/' + x.limit + ' 人', d: day(s['日期']) };
       }).filter(Boolean).sort((a, b) => (a.same === b.same ? byKey(a.d, b.d) : a.same ? -1 : 1));
     if (!opts.length) return ui.toast('補課期限內沒有可安排的場次', 'bad');
@@ -2020,7 +2028,7 @@
       { k: 'reason', label: '改期原因（會通知學員）', t: 'text', req: true, hint: '例：教練請假、場地被借用、颱風停課' },
     ];
     if (isMgmt()) fields.push({ k: 'force', label: '略過可用日與場地檢查（管理層）', t: 'bool' });
-    const v = await ui.ask('改期：' + m.sesLabel(s), '原場次會標記「改期」保留紀錄，另建一堂新場次；學員與教練約 ' + PB.cfg.scanMin + ' 分鐘內收到改期通知。', { fields: fields, ok: '改期' });
+    const v = await ui.ask('改期：' + m.sesLabel(s), '原場次會標記「改期」保留紀錄，另建一堂新場次；學員與教練會收到改期通知。', { fields: fields, ok: '改期' });
     if (!v) return;
     PB.run('sessionReschedule', { id: d.id, date: v.date, start: v.start, end: v.end, court: (courts.find((c) => c.l === v.court) || {}).v, coach: (coaches().find((c) => c.l === v.coach) || {}).v, reason: v.reason, force: v.force === true });
   };
@@ -2039,7 +2047,7 @@
       { k: 'note', label: '修正說明（記在備註）', t: 'text', hint: '例：原本誤填 11/7，應為 11/14' },
     ];
     if (isMgmt()) fields.push({ k: 'force', label: '略過可用日與場地檢查（管理層）', t: 'bool' });
-    const v = await ui.ask('修正改期：' + m.sesLabel(s), '原場次 ' + esc(o ? fmtD(o['日期']) : '') + ' 改到 ' + esc(fmtD(s['日期'])) + '，日期或時間填錯時用這裡直接改，不會再多一筆改期紀錄。<br>改期通知還沒發出 → 學員只會收到一則（修正後的時間）；已經發出 → 會再收到一則時間異動。日曆約 15 分鐘內更新。<br>要改回原本的時間請用「撤銷改期」。', { fields: fields, ok: '修正' });
+    const v = await ui.ask('修正改期：' + m.sesLabel(s), '原場次 ' + esc(o ? fmtD(o['日期']) : '') + ' 改到 ' + esc(fmtD(s['日期'])) + '，日期或時間填錯時用這裡直接改，不會再多一筆改期紀錄。<br>改期通知還沒發出 → 學員只會收到一則（修正後的時間）；已經發出 → 會再收到一則時間異動。日曆會一併更新。<br>要改回原本的時間請用「撤銷改期」。', { fields: fields, ok: '修正' });
     if (!v) return;
     PB.run('sessionRescheduleFix', { id: d.id, date: v.date, start: v.start, end: v.end, court: (courts.find((c) => c.l === v.court) || {}).v, coach: (coaches().find((c) => c.l === v.coach) || {}).v, reason: v.reason, note: v.note, force: v.force === true });
   };
@@ -2050,7 +2058,7 @@
     if (!o) return ui.toast('找不到原場次', 'bad');
     const fields = [{ k: 'note', label: '原因（記在原場次備註）', t: 'text', hint: '例：誤按改期、颱風沒來照常上課' }];
     if (isMgmt()) fields.push({ k: 'force', label: '略過原時間的場地檢查（管理層）', t: 'bool' });
-    const v = await ui.ask('撤銷改期：' + m.sesLabel(s), '刪除這一堂（' + esc(fmtD(s['日期'])) + '），原場次 <b>' + esc(fmtD(o['日期']) + ' ' + m.hm(o['開始時間'], o['結束時間'])) + '</b> 恢復上課。<br>學員與教練約 ' + PB.cfg.scanMin + ' 分鐘內收到「照原時間上課」通知；日曆約 15 分鐘內更新。', { fields: fields, danger: true, ok: '撤銷改期' });
+    const v = await ui.ask('撤銷改期：' + m.sesLabel(s), '刪除這一堂（' + esc(fmtD(s['日期'])) + '），原場次 <b>' + esc(fmtD(o['日期']) + ' ' + m.hm(o['開始時間'], o['結束時間'])) + '</b> 恢復上課。<br>學員與教練會收到「照原時間上課」通知，日曆會一併更新。', { fields: fields, danger: true, ok: '撤銷改期' });
     if (!v) return;
     PB.run('sessionRescheduleUndo', { id: d.id, note: v.note, force: v.force === true });
   };
@@ -2075,7 +2083,7 @@
     const formed = c && ['確定開課', '進行中'].indexOf(str(c['課程狀態'])) >= 0;
     const fields = [{ k: 'coach', label: '新教練', t: 'enum', req: true, opts: list.map((x) => x.l2), hint: '括號裡是這個時段能不能排' }];
     if (isMgmt()) fields.push({ k: 'force', label: '教練不能排也照樣指派（管理層）', t: 'bool' });
-    const v = await ui.ask('換教練：' + m.sesLabel(s), '目前：' + esc(m.staffName(s['授課教練']) || '未排') + '。教練費依新教練的費率重算。' + (formed ? '新舊教練與學員約 ' + PB.cfg.scanMin + ' 分鐘內收到通知。' : '這堂還沒成班：成班後教練才會在明日課表看到，需要的話請先私訊告知。'), { fields: fields, ok: '更換' });
+    const v = await ui.ask('換教練：' + m.sesLabel(s), '目前：' + esc(m.staffName(s['授課教練']) || '未排') + '。教練費依新教練的費率重算。' + (formed ? '新舊教練與學員會收到通知。' : '這堂還沒成班：成班後教練才會在明日課表看到，需要的話請先私訊告知。'), { fields: fields, ok: '更換' });
     if (!v) return;
     const pick = list.find((x) => x.l2 === v.coach);
     if (!pick) return;
@@ -2109,7 +2117,7 @@
         '<label class="search">' + PB.icon('search') + '<input placeholder="搜尋據點、日期" value="' + esc(p.q || '') + '" data-input="gameSearch"></label></div>';
       const gRow = (g) => {
         const x = m.game(g);
-        return row({ act: 'openGame', id: g['球敘ID'], when: m.hm(g['開始時間']) + '<small>' + m.hm(g['結束時間']).slice(0, 5) + '</small>', t: esc(m.venueName(g['據點']) + '・' + m.gameLabel(g)) + ' ' + m.gameBadge(x.st, g) + (x.cancelPending ? ' <span class="badge info">取消處理中</span>' : ''), s: esc(x.courts.map((c) => c.name).join('、') + '・' + (str(g['費用']) !== '' ? money(g['費用']) : '未填費用') + (x.hostless && !x.hosts.length ? '・無場主' : '・場主 ' + (x.hosts.map((h) => h.name).join('、') || '未排'))), r: '<span class="badge">' + x.active.length + '/' + x.limit + '</span>' + (x.wait.length ? '<span class="badge warn">候補 ' + x.wait.length + '</span>' : '') });
+        return row({ act: 'openGame', id: g['球敘ID'], when: m.hm(g['開始時間']) + '<small>' + m.hm(g['結束時間']).slice(0, 5) + '</small>', t: esc(m.venueName(g['據點']) + '・' + m.gameLabel(g)) + ' ' + m.gameBadge(x.st, g), s: esc(x.courts.map((c) => c.name).join('、') + '・' + (str(g['費用']) !== '' ? money(g['費用']) : '未填費用') + (x.hostless && !x.hosts.length ? '・無場主' : '・場主 ' + (x.hosts.map((h) => h.name).join('、') || '未排'))), r: '<span class="badge">' + x.active.length + '/' + x.limit + '</span>' + (x.wait.length ? '<span class="badge warn">候補 ' + x.wait.length + '</span>' : '') });
       };
       // 依日期分組，點日期展開（搜尋時全部展開）
       const groups = uniq(list.map((g) => day(g['日期']))).map((d) => {
@@ -2171,7 +2179,7 @@
     const courts = x.courts.map((c) => sec(c.name, c.list.length + '／' + c.cap + ' 人') + card(c.list.map((r) => sigRow(r, 'game')).join('') || ui.empty('還沒有人'))).join('');
     const noCourt = x.active.filter((r) => !split(g['使用場地']).some((c) => c === str(r['場地'])));
     return '<div class="acts">' + acts.join('') + '</div>' + kv([
-      ['狀態', m.gameBadge(x.st, g) + (x.cancelPending ? ' <span class="badge info">取消處理中：系統正在通知學員</span>' : '')],
+      ['狀態', m.gameBadge(x.st, g)], // v4.49：送出取消就顯示取消
       ['時間', esc(fmtD(g['日期']) + ' ' + m.hm(g['開始時間'], g['結束時間']))],
       ['地點', esc(m.venueName(g['據點']) + '・' + x.courts.map((c) => c.name).join('、'))],
       x.active.some((r) => m.isCashPay(r) && m.sigPay(r['報名ID']).left > 0) ? ['現場付現金', (() => { const cs = x.active.filter((r) => m.isCashPay(r) && m.sigPay(r['報名ID']).left > 0); return cs.length + ' 人・未收 ' + money(cs.reduce((t, r) => t + m.sigPay(r['報名ID']).left, 0)) + ' <span class="mut">（場主當天收款登錄）</span>'; })()] : null, // v4.43
@@ -2217,7 +2225,7 @@
     const hostHtml = hostCell(g, x, can && ['開放報名', '已額滿'].indexOf(x.st) >= 0 && day(g['日期']) >= t).replace('無場主球敘（不需要場主）', '自由球敘（不派場主）');
     const info = kv([
       ['類型', '包場球敘 <span class="badge">不公開</span>'],
-      ['狀態', m.gameBadge(x.st, g) + (x.cancelPending ? ' <span class="badge info">取消處理中：系統正在通知聯絡人</span>' : '') + (sig && str(sig['來源代碼']) === 'charter-new' ? ' <span class="badge info">LINE 通知排程中</span>' : '')],
+      ['狀態', m.gameBadge(x.st, g)],
       ['時間', esc(fmtD(g['日期']) + ' ' + m.hm(g['開始時間'], g['結束時間']))],
       ['地點', esc(m.venueName(g['據點']) + '・' + x.courts.map((c) => c.name).join('、') + '（' + x.courts.length + ' 面）')],
       ['聯絡人', contact ? esc(m.stuName(contact)) + ' ' + ui.tel(m.phone(PB.get('1_學員', contact))) : '<span class="badge bad">沒有聯絡人</span>'],
@@ -2418,7 +2426,7 @@
         const x = m.cls(c);
         const people = x.active.length + x.hold.length + x.wait.length;
         const att = x.ses.reduce((n, z) => n.concat(PB.ix.attBySes[str(z['場次ID'])] || []), []);
-        const block = x.pending ? '開班動作還在處理中' : x.ses.some((z) => str(z['場次狀態']) === '已完成' || str(z['點名確認時間'])) ? '已經上過或點過名' : att.length > x.makeups ? '有補課以外的出缺勤，請先處理' : '';
+        const block = x.pending ? '開班狀態剛變更過，請稍後再操作' : x.ses.some((z) => str(z['場次狀態']) === '已完成' || str(z['點名確認時間'])) ? '已經上過或點過名' : att.length > x.makeups ? '有補課以外的出缺勤，請先處理' : '';
         classes.push({
           k: 'classes', id: str(c['班級ID']), d: day(s['日期']), t: m.hm(s['開始時間'], s['結束時間']),
           title: str(c['課程名稱']) + '・' + m.courtName(s['使用場地']) + '・' + m.staffName(s['授課教練']),
@@ -2720,7 +2728,7 @@
     const from = PB.get('2_球敘場次', r['球敘']);
     const t = today();
     const mine = new Set(PB.rows('2_報名').filter((x) => str(x['學員']) === str(r['學員']) && ['已報名', '候補', '保留中', '現場待確認'].indexOf(str(x['報名狀態'])) >= 0).map((x) => str(x['球敘'])));
-    const games = PB.rows('2_球敘場次').filter((g) => str(g['據點']) === str(from['據點']) && str(g['球敘ID']) !== str(from['球敘ID']) && day(g['日期']) >= t && ['開放報名', '已額滿'].indexOf(str(g['狀態'])) >= 0 && !m.isCharter(g) && !mine.has(str(g['球敘ID'])))
+    const games = PB.rows('2_球敘場次').filter((g) => str(g['據點']) === str(from['據點']) && str(g['球敘ID']) !== str(from['球敘ID']) && day(g['日期']) >= t && ['開放報名', '已額滿'].indexOf(str(g['狀態'])) >= 0 && !m.gameOff(g) && !m.isCharter(g) && !mine.has(str(g['球敘ID'])))
       .sort((a, b) => byKey(day(a['日期']) + str(a['開始時間']), day(b['日期']) + str(b['開始時間'])));
     if (!games.length) return ui.toast(m.venueName(from['據點']) + ' 目前沒有其他開放報名的球敘', 'bad');
     const gl = (g) => m.label('2_球敘場次', g) + (num(g['費用']) !== num(from['費用']) ? '｜' + money(g['費用']) : '');
@@ -2754,7 +2762,7 @@
     const t = today();
     const venue = str((from || {})['據點']);
     if (type === '球敘') {
-      return PB.rows('2_球敘場次').filter((g) => str(g['球敘ID']) !== str((from || {})['球敘ID']) && day(g['日期']) >= t && ['開放報名', '已額滿'].indexOf(str(g['狀態'])) >= 0 && !m.isCharter(g))
+      return PB.rows('2_球敘場次').filter((g) => str(g['球敘ID']) !== str((from || {})['球敘ID']) && day(g['日期']) >= t && ['開放報名', '已額滿'].indexOf(str(g['狀態'])) >= 0 && !m.gameOff(g) && !m.isCharter(g))
         .map((g) => ({ id: str(g['球敘ID']), here: str(g['據點']) === venue, sort: day(g['日期']) + str(g['開始時間']), fee: num(g['費用']), row: g,
           l: m.label('2_球敘場次', g) + '｜' + money(g['費用']) + (str(g['狀態']) === '已額滿' ? '｜已額滿' : '') }));
     }
@@ -2846,7 +2854,7 @@
       (credits.length ? '<br>・' + credits.map((x) => esc(x.name)).join('、') + ' 多付的' + (sc.creditOn ? '轉成課程抵用金（家人的記在管理人）' : '要另外退款（目前沒有抵用金表）') + '。' : '') + '</div>' : '') +
       '<div style="margin-bottom:6px">移到：<b>' + esc(sc.to) + '</b>（' + esc(sc.venue) + '）</div>' + table +
       (bad.length ? '<div class="note" style="margin-top:8px">不會移：' + bad.map((x) => esc(x.name) + '（' + esc(x.block) + '）').join('、') + '</div>' : '') +
-      '<p class="mut" style="font-size:.84rem;margin-bottom:0">' + (args.notify && sc.canNotify ? '學員約 15 分鐘內會收到 LINE：新的時間地點' + (dues.length ? '、要補的差額與期限' : '') + (credits.length ? '、轉入的抵用金' : '') + '（夜間隔天早上發）。' : args.notify ? '試算表 2_報名 還沒有「移班紀錄」欄，學員不會收到通知，請另外告知。' : '不通知學員，請另外告知' + (dues.length ? '要補的差額' : '') + '。') + '</p>';
+      '<p class="mut" style="font-size:.84rem;margin-bottom:0">' + (args.notify && sc.canNotify ? '學員會收到 LINE：新的時間地點' + (dues.length ? '、要補的差額與期限' : '') + (credits.length ? '、轉入的抵用金' : '') + '（夜間隔天早上發）。' : args.notify ? '試算表 2_報名 還沒有「移班紀錄」欄，學員不會收到通知，請另外告知。' : '不通知學員，請另外告知' + (dues.length ? '要補的差額' : '') + '。') + '</p>';
     const done = await ui.modal({
       title: warn ? '確認移班（費用不同）' : '確認移班',
       body: note,
@@ -3496,7 +3504,7 @@
     if (t === 'class') {
       const c = PB.get('2_課程班級', id);
       if (!c || str(c['課程狀態']) !== '籌備中' || m.isPrivate(c)) return '只有籌備中的課程';
-      if (str(c['開班動作']) && !str(c['開班處理時間'])) return '排程處理中';
+      if (str(c['開班動作']) && !str(c['開班處理時間'])) return '開班狀態剛變更過，請稍後再操作';
       const ses = PB.rows('2_上課場次').filter((s) => str(s['班級']) === str(id) && ['取消', '改期'].indexOf(str(s['場次狀態'])) < 0);
       if (!ses.length || ses.some((s) => str(s['場次狀態']) === '已完成' || str(s['點名確認時間']))) return '已上課';
       const ids = ses.map((s) => str(s['場次ID']));

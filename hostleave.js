@@ -191,7 +191,7 @@
     if (isMgmt()) fields.push({ k: 'force', label: '同時段在別的據點也照樣指派（管理層）', t: 'bool' });
     const v = await ui.ask((cur && cur !== d.orig ? '換代班：' : '指派代班：') + m.gameLabel(g),
       esc(fmtD(day(g['日期'])) + ' ' + hm(g['開始時間']) + '–' + hm(g['結束時間']) + '・' + m.venueName(g['據點'])) + '<br>原場主：' + esc(m.staffName(d.orig)) + (cur && cur !== d.orig ? '　目前代班：' + esc(m.staffName(cur)) : '') +
-      '<br>代班場主會在場主 OA 收到代班通知（約幾分鐘內）。', { fields: fields, ok: '確定' });
+      '<br>代班場主會在場主 OA 收到代班通知。', { fields: fields, ok: '確定' });
     if (!v) return null;
     const pick = subs.find((x) => x.l === v.sub);
     if (!pick) return null;
@@ -369,7 +369,7 @@
     if (isMgmt()) fields.push({ k: 'force', label: '教練不能排也照樣指派（管理層）', t: 'bool' });
     const v = await ui.ask((cur !== d.orig ? '換代課：' : '指派代課：') + m.sesLabel(s),
       esc(m.venueName(s['據點'])) + '　原教練：' + esc(m.staffName(d.orig)) + (cur !== d.orig ? '　目前代課：' + esc(m.staffName(cur)) : '') +
-      '<br>教練費依代課教練的費率重算。' + (formedTxt(s) ? '新舊教練與學員約 ' + PB.cfg.scanMin + ' 分鐘內收到通知。' : '這堂還沒成班：成班後代課教練才會在課表看到，需要的話請先私訊告知。'), { fields: fields, ok: '確定' });
+      '<br>教練費依代課教練的費率重算。' + (formedTxt(s) ? '新舊教練與學員會收到通知。' : '這堂還沒成班：成班後代課教練才會在課表看到，需要的話請先私訊告知。'), { fields: fields, ok: '確定' });
     if (!v) return null;
     const pick = subs.find((x) => x.l === v.sub);
     if (!pick) return null;

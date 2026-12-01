@@ -60,7 +60,7 @@
   // v2.6：時段的「產生可用日」進度（管理 GAS Q1 約 15 分鐘內處理）
   function availGen(r) {
     const req = str(r['可用日產生請求']), done = str(r['可用日產生時間']), res = str(r['可用日產生結果']);
-    if (req && (!done || req > done)) return { t: '處理中', h: '<span class="badge info" title="送出 ' + esc(fmtDT(req)) + '">處理中</span>' };
+    if (req && (!done || req > done)) return { t: '產生中', h: '<span class="badge info" title="送出 ' + esc(fmtDT(req)) + '">產生中</span>' };
     if (done) return { t: res || '完成', h: '<span class="badge ' + (/錯|要填|無法|早於|超過|不是/.test(res) ? 'bad' : 'ok') + '" title="' + esc(res) + '">' + esc(fmtD(done)) + ' 完成</span>' + (res ? '<div class="mut" style="font-size:.76rem;white-space:normal;max-width:220px">' + esc(res.slice(0, 60)) + '</div>' : '') };
     return { t: '', h: '' };
   }
@@ -117,7 +117,7 @@
   const DDESC = {
     據點: '左邊選據點、右邊分頁看這個據點的租約、球面、時段、可用日；換據點會停在同一個分頁。要看全部據點一起的表，用右上「跨據點總表」。',
     場地: '據點裡的每一面球場；類型決定能排課程或球敘。',
-    時段: '據點每週固定可用的時間。按「產生可用日」依期間與週期展開待確認的日期（約 15 分鐘內完成）。',
+    時段: '據點每週固定可用的時間。按「產生可用日」依期間與週期展開待確認的日期。',
     可用日: '時段實際能用的日期；確認「可用」後才能排課、開球敘。',
     租約: '所有據點的包場租約。新租約建議從「據點」點進該據點再按「新增租約」：① 租約（金額、簽約當天付款）② 球面（勾既有、或新增）③ 時段與日期，最後一次建立。可以貼上「20261027_光電球場_一三五1900-2100_共2面共22日(20261109~1230)_共30800(每面每時段700)」自動帶入。',
     合作方案: '場地租金、分潤、外包等合作條件（只有管理層看得到）。',

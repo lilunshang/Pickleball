@@ -646,28 +646,54 @@
     // v3.8：2_課程班級.成班決定時間 有填就用（單堂例外）
     const ownDecide = single ? str(c['成班決定時間']).replace('T', ' ').slice(0, 16) : '';
     const ruleDecide = single && decide ? decide + ' ' + (C.singleDecideTime || '12:00') : '';
-    const st = str(c['課程狀態']);
+    const rawSt = str(c['課程狀態']);
     const openAt = str(c['開放報名時間']).replace('T', ' ').slice(0, 16);
     // v4.45（業主／Imperfect 11/30）：開課前 72 小時內才開放報名的專項課 → 一開放就自動成班（不看人數）— 與學員 OA v4.54 singleLateAuto_ 相同
     const firstSes = live.filter((s) => str(s['場次狀態']) !== '取消').map((s) => day(s['日期']) + ' ' + str(s['開始時間']).slice(0, 5)).sort()[0] || (start ? start + ' ' + str(c['開始時間']).slice(0, 5) : '');
-    const lateAuto = single && st === '籌備中' && ownDecide.length < 16 && openAt.length >= 16 && firstSes.length >= 16 &&
+    const lateAuto = single && rawSt === '籌備中' && ownDecide.length < 16 && openAt.length >= 16 && firstSes.length >= 16 &&
       (openAt >= ruleDecide || PB.tsMs(openAt) >= PB.tsMs(firstSes) - (C.singleLateHours || 72) * 3600000);
     const decideAt = ownDecide.length >= 16 ? ownDecide : lateAuto ? openAt : ruleDecide;
+    // v4.49（11/30 業主／Imperfect）：畫面直接顯示「已經確定」的狀態，不等排程 —
+    //   按了確認成班／未成班／取消開課／改回籌備中 → 馬上顯示操作後的狀態；
+    //   專項課到了決定時間、資料已足夠判斷（與學員 OA J01 相同規則）→ 直接顯示成班／未成班；
+    //   要靠補課生才達門檻（J01 會交給管理層決定）或已開始上課 → 照實際狀態
+    const act = str(c['開班動作']);
+    const pending = !!act && !str(c['開班處理時間']);
+    const nowT = nowText();
+    const holdTag = str(c['開班處理結果']).indexOf('待人工決定') === 0;
+    let st = rawSt;
+    if (pending && ['籌備中', '確定開課'].indexOf(rawSt) >= 0) {
+      if (act === '確認成班') st = '確定開課';
+      else if (act === '改回籌備中' || act === '順延') st = '籌備中';
+      else if (['未成班', '未成班留空', '場地取消'].indexOf(act) >= 0) st = '未成班';
+    } else if (!pending && single && rawSt === '籌備中' && !holdTag && !(firstSes && firstSes <= nowT)) {
+      if (lateAuto) { if (openAt <= nowT) st = '確定開課'; }
+      else if (paid >= limit && paid - makeups >= min) st = '確定開課'; // 額滿提早成班
+      else if (decideAt && nowT >= decideAt) {
+        if (paid - makeups >= min) st = '確定開課';
+        else if (paid < min) st = '未成班';
+      }
+    }
     return {
       single: single, decideAt: decideAt, openAt: openAt, notOpen: !!openAt && openAt > nowText(), lateAuto: lateAuto,
       need: Math.max(0, min - paid),
-      // 單堂：決定時間已過仍籌備中（排程沒處理到）
-      late: single && st === '籌備中' && !!decideAt && nowText() >= (lateAuto ? PB.tsText(PB.tsMs(decideAt) + 30 * 60000) : decideAt), // v4.45：晚開放的給排程 30 分鐘
+      // 單堂：要管理層決定（靠補課生才達門檻），或決定時間過了 2 小時仍沒有結果（自動判斷異常）— v4.49：畫面已顯示判斷結果，只留真正卡住的
+      late: single && rawSt === '籌備中' && !pending && (holdTag || (!!decideAt && nowT >= PB.tsText(PB.tsMs(decideAt) + 120 * 60000))),
+      holdDecide: single && rawSt === '籌備中' && holdTag,
       c: c, sigs: sigs, active: active, hold: hold, wait: wait, ses: ses, live: live,
       done: live.filter((s) => str(s['場次狀態']) === '已完成').length,
       total: num(c['總堂數']) || live.length,
       next: live.find((s) => str(s['場次狀態']) === '預定' && day(s['日期']) >= t) || null,
       limit: limit, min: min, paid: paid, makeups: makeups, used: active.length + hold.length + makeups - leaves, leaves: leaves, decide: decide,
       canDecide: st === '籌備中' && !!start && (single || t >= decide || paid >= min), // v3.5：已付達人數下限就能確認成班（原本要額滿）
-      pending: !!str(c['開班動作']) && !str(c['開班處理時間']),
-      st: st,
+      pending: pending,
+      st: st, rawSt: rawSt,
     };
   };
+  /** v4.49：畫面上顯示的課程狀態（按過確認成班／取消等就是新狀態；專項課資料足夠判斷就直接顯示結果）*/
+  m.clsSt = (c) => { const x = m.cls(c); return x ? x.st : ''; };
+  /** v4.49：球敘送出取消就算取消（畫面用）*/
+  m.gameOff = (g) => !!g && (str(g['狀態']) === '取消' || (!!str(g['取消請求時間']) && !str(g['取消處理時間'])));
   /** 單堂專項課的短標題：11/7（六）08:00 握拍與正手 */
   m.singleLabel = (c) => (c ? fmtD(c['開課日期']) + ' ' + m.hm(c['開始時間']) + ' ' + str(c['課程名稱']) : '');
   m.classBadge = (st) => '<span class="badge ' + ({ 籌備中: 'warn', 確定開課: 'brand', 進行中: 'ok', 已結束: '', 未成班: 'bad', 取消: 'bad' }[st] || '') + '">' + esc(st || '未設定') + '</span>';
@@ -758,7 +784,9 @@
       checked: active.filter((r) => str(r['簽到時間'])).length,
       hosts: hosts,
       cancelPending: !!str(g['取消請求時間']) && !str(g['取消處理時間']),
-      st: str(g['狀態']),
+      // v4.49：送出取消就顯示「取消」，不等排程通知
+      st: str(g['取消請求時間']) && !str(g['取消處理時間']) && ['取消', '已結束'].indexOf(str(g['狀態'])) < 0 ? '取消' : str(g['狀態']),
+      rawSt: str(g['狀態']),
     };
   };
   m.gameBadge = (st, g) => (st === '草稿' && g && str(g['開放報名時間']) ? '<span class="badge info">' + esc(str(g['開放報名時間']).slice(5, 16).replace('-', '/')) + ' 自動開放</span>' : '<span class="badge ' + ({ 草稿: 'warn', 開放報名: 'ok', 已額滿: 'brand', 已結束: '', 取消: 'bad' }[st] || '') + '">' + esc(st) + '</span>');
