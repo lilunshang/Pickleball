@@ -69,6 +69,49 @@
     return (memo._out = o);
   }
   const outsideOf = (gid) => outsideMap()[gid] || { heads: 0, rev: 0, rk: 0 };
+  /** v4.51（12/1 Imperfect）：球敘ID → 最終有效付費人數（與管理 GAS gamePaidHeads_ 同算法：已報名、應收 > 0 且已收 ≥ 應收（待確認算已收）；包場＝人數上限；名單外＝回報人數） */
+  function paidHeadsMap() {
+    if (memo._heads) return memo._heads;
+    const due = {};
+    const paid = {};
+    PB.rows('3_應收帳款').forEach((r) => {
+      const sid = str(r['報名']);
+      if (!sid || r['作廢'] === true || str(r['作廢']).toUpperCase() === 'TRUE') return;
+      due[sid] = (due[sid] || 0) + num(r['應收金額']);
+      paid[sid] = (paid[sid] || 0) + m.rec(r['應收ID']).net;
+    });
+    const o = {};
+    const out = outsideMap();
+    Object.keys(out).forEach((gid) => { if (out[gid].heads) o[gid] = out[gid].heads; });
+    PB.rows('2_報名').forEach((r) => {
+      if (str(r['報名類型']) !== '球敘' || str(r['報名狀態']) !== '已報名') return;
+      const gid = str(r['球敘']);
+      const sid = str(r['報名ID']);
+      if (str(r['來源代碼']).indexOf('charter') === 0) { o[gid] = (o[gid] || 0) + Math.max(1, num((PB.get('2_球敘場次', gid) || {})['人數上限'])); return; }
+      if (!(due[sid] > 0) || (paid[sid] || 0) < due[sid]) return;
+      o[gid] = (o[gid] || 0) + 1;
+    });
+    return (memo._heads = o);
+  }
+  /** v4.51：場主費明細分組 — 同場主、同據點、同一天、時間重疊的排班併成一組（場主費合併算一筆，與管理 GAS hostGroupFees_ 相同） */
+  function hostFeeGroups(shifts) {
+    const byKey = {};
+    shifts.forEach((x) => {
+      const g = PB.get('2_球敘場次', x['球敘']) || {};
+      const k = str(x['人員']) + '|' + str(g['據點']) + '|' + day(g['日期']);
+      (byKey[k] = byKey[k] || []).push({ x: x, g: g, s: hmMin(g['開始時間']), e: hmMin(g['結束時間']) });
+    });
+    const groups = [];
+    Object.keys(byKey).forEach((k) => {
+      const list = byKey[k].map((it) => Object.assign(it, { s: it.s === null ? 0 : it.s, e: it.e === null || it.e <= it.s ? 24 * 60 : it.e })).sort((a, b) => a.s - b.s);
+      let cur = null;
+      list.forEach((it) => {
+        if (cur && it.s < cur.end) { cur.items.push(it); cur.end = Math.max(cur.end, it.e); } else { cur = { end: it.e, items: [it] }; groups.push(cur); }
+      });
+    });
+    return groups.sort((a, b) => byKey2(a) < byKey2(b) ? -1 : 1);
+    function byKey2(grp) { const g = grp.items[0].g; return day(g['日期']) + String(1e4 + grp.items[0].s); }
+  }
   const hmMin = (v) => { const t = str(v).match(/(\d{1,2}):(\d{2})/); return t ? +t[1] * 60 + +t[2] : null; };
   const spanOf = (s, e) => {
     const a = hmMin(s);
@@ -471,12 +514,24 @@
       const items = isCoach ? PB.rows('2_上課場次').filter((x) => str(x['費用結算']) === d.id) : PB.rows('2_場主排班').filter((x) => str(x['費用結算']) === d.id);
       const rows = items.sort((a, b) => byKey(day(isCoach ? a['日期'] : (PB.get('2_球敘場次', a['球敘']) || {})['日期']), day(isCoach ? b['日期'] : (PB.get('2_球敘場次', b['球敘']) || {})['日期']))).map((x) => {
         if (isCoach) return '<tr><td>' + esc(fmtD(x['日期']) + ' ' + m.hm(x['開始時間'], x['結束時間'])) + '</td><td>' + esc(m.classLabel(PB.get('2_課程班級', x['班級']))) + '</td><td class="num">' + money(x['教練費']) + '</td></tr>';
-        const g = PB.get('2_球敘場次', x['球敘']);
-        return '<tr><td>' + esc(g ? fmtD(g['日期']) + ' ' + m.hm(g['開始時間'], g['結束時間']) : '') + '</td><td>' + esc(g ? m.venueName(g['據點']) + '・' + m.gameLabel(g) : '') + '</td><td class="num">' + money(x['場主費']) + '</td></tr>';
+        return '';
+      }).join('');
+      // v4.51（12/1 Imperfect：同一天同據點的人數都算進場主費）：同時段的幾場併成一列，列出每場人數與合計，避免其他場顯示 0 被誤會沒算
+      const heads = isCoach ? null : paidHeadsMap();
+      const hostGroups = isCoach ? [] : hostFeeGroups(items);
+      const hostRows = hostGroups.map((grp) => {
+        const g0 = grp.items[0].g;
+        const fee = sum(grp.items, (it) => num(it.x['場主費']));
+        const when = fmtD(g0['日期']) + ' ' + m.hm(g0['開始時間'], grp.items.reduce((e, it) => (hmMin(it.g['結束時間']) > hmMin(e) ? it.g['結束時間'] : e), g0['結束時間']));
+        if (grp.items.length === 1) return '<tr><td>' + esc(when) + '</td><td>' + esc(m.venueName(g0['據點']) + '・' + m.gameLabel(g0)) + '<div class="mut" style="font-size:.8rem">' + (heads[str(g0['球敘ID'])] || 0) + ' 人</div></td><td class="num">' + money(fee) + '</td></tr>';
+        const total = sum(grp.items, (it) => heads[str(it.g['球敘ID'])] || 0);
+        return '<tr><td>' + esc(when) + '</td><td>' + esc(m.venueName(g0['據點'])) + '・同時段 ' + grp.items.length + ' 場合併計算（合計 ' + total + ' 人）' +
+          '<div class="mut" style="font-size:.8rem;white-space:normal">' + grp.items.map((it) => esc(m.gameLabel(it.g)) + ' ' + (heads[str(it.g['球敘ID'])] || 0) + ' 人').join('・') + '</div></td><td class="num">' + money(fee) + '</td></tr>';
       }).join('');
       return '<div class="acts">' + (str(s['狀態']) === '試算中' ? ui.btn('調整金額', 'settleEdit', { id: d.id }, 'pri') + ui.btn('重新計算', 'settleRecalc', { id: d.id }, 'ghost') : '') + '</div>' + // v4.47
         '<dl class="kv"><dt>狀態</dt><dd>' + esc(s['狀態']) + (day(s['付款日期']) ? '（' + fmtD(s['付款日期']) + ' 付款）' : '') + '</dd><dt>計算金額</dt><dd>' + money(s['計算金額']) + '</dd><dt>調整</dt><dd>' + money(s['調整金額']) + ' ' + esc(s['調整原因']) + '</dd><dt>應付</dt><dd><b>' + money(num(s['計算金額']) + num(s['調整金額'])) + '</b></dd></dl>' +
-        sec('明細', items.length + ' 筆') + '<div class="tbl-wrap"><table class="tbl"><tbody>' + (rows || '<tr><td class="mut">沒有明細</td></tr>') + '</tbody></table></div>';
+        sec('明細', isCoach ? items.length + ' 筆' : hostGroups.length + ' 次・' + items.length + ' 場') + '<div class="tbl-wrap"><table class="tbl"><tbody>' + ((isCoach ? rows : hostRows) || '<tr><td class="mut">沒有明細</td></tr>') + '</tbody></table></div>' +
+        (isCoach ? '' : '<p class="mut" style="font-size:.8rem">同一位場主在同據點、同一天、同時段顧的幾場，人數加總後算一筆場主費。人數＝目前的有效付費人數（含名單外回報），之後若有補款或退款可能和結算當時不同。</p>');
     }, 'settle');
   };
   // v4.47：改了場次教練費／排班場主費後，依明細重新計算 計算金額（只動試算中；不用到管理 GAS 執行 f01Recalc）
