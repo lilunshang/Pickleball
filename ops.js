@@ -1,5 +1,5 @@
 ﻿/**
- * 理論上匹克球｜營運工作台 ops.js v4.46（2026/11/30：今日 已取消的課程／球敘預設不顯示，可點「顯示已取消」）；v4.42（2026/11/28：專項課請假與補課 — 補課只列同程度專項課、任何據點；特殊請假發球敘券；折價券區顯示球敘券）；v4.35（2026/11/26：選單「場主請假」改「請假與可排」— 加教練請假、可排時間；待處理「教練請假、還沒安排代課」）；v4.33（2026/11/25：移班 — 球敘轉球敘、課程轉課程，費用不同也能移，先列差額警告、LINE 告知學員）；v4.31（2026/11/24：待處理改版 — 今天／這週／等回覆、看自己負責的、等回覆／已處理；選單分組＋手機下方四個）；v4.29（2026/11/24：選單「場主請假」hostleave.js；球敘明細標代班）；v4.28（2026/11/24：補償抵用金）；v4.27（2026/11/24：學員搜尋含家人、全家總覽、由家人付款的帳）；v4.25（2026/11/23：學員頁「折價券」— 查看、手動發券、作廢）；v4.24（2026/11/23：帳務頁 ledger.js、待處理「查無入帳」「待退款」、退款一條龍、取消報名選已付款怎麼處理）；v4.23（2026/11/18：待處理「專項課已開課仍未付（客服追款）」）；v4.14（2026/11/11：包場球敘 — 私人課程視窗多「包場球敘」、球敘頁「包場」、包場詳情與加一場）；v4.12（2026/11/10：選單加「排課」「主檔與紀錄」— 從管理後台移過來，sched.js、data.js）；v4.10（2026/11/9：場地停用 — 據點一段期間批次取消球敘、專項課、期制／私人課停課、可用日）；v4.9（2026/11/8：私人課程 — 包班、個人課：一次建立班級＋學員＋帳單＋收款；詳情頁加一堂、加人、退出、帳單）；v4.3（2026/11/3：待處理「沒加好友」看實際收通知的人（含家長）、遞補待付款排最前；「通知沒送到」也列未加好友而略過的重要通知）；v4.0（2026/11/2：期制班取消／未成班 → 移班可選專項課，差額不處理；發布資訊分區收合＋已過期）；v3.3（2026/10/28：修正改期、撤銷改期、刪除建錯的班級）；前版 v2.3（2026/10/26）
+ * 理論上匹克球｜營運工作台 ops.js v4.52（2026/12/1：待處理每一類可展開／收合＋全部展開／收合）；v4.46（2026/11/30：今日 已取消的課程／球敘預設不顯示，可點「顯示已取消」）；v4.42（2026/11/28：專項課請假與補課 — 補課只列同程度專項課、任何據點；特殊請假發球敘券；折價券區顯示球敘券）；v4.35（2026/11/26：選單「場主請假」改「請假與可排」— 加教練請假、可排時間；待處理「教練請假、還沒安排代課」）；v4.33（2026/11/25：移班 — 球敘轉球敘、課程轉課程，費用不同也能移，先列差額警告、LINE 告知學員）；v4.31（2026/11/24：待處理改版 — 今天／這週／等回覆、看自己負責的、等回覆／已處理；選單分組＋手機下方四個）；v4.29（2026/11/24：選單「場主請假」hostleave.js；球敘明細標代班）；v4.28（2026/11/24：補償抵用金）；v4.27（2026/11/24：學員搜尋含家人、全家總覽、由家人付款的帳）；v4.25（2026/11/23：學員頁「折價券」— 查看、手動發券、作廢）；v4.24（2026/11/23：帳務頁 ledger.js、待處理「查無入帳」「待退款」、退款一條龍、取消報名選已付款怎麼處理）；v4.23（2026/11/18：待處理「專項課已開課仍未付（客服追款）」）；v4.14（2026/11/11：包場球敘 — 私人課程視窗多「包場球敘」、球敘頁「包場」、包場詳情與加一場）；v4.12（2026/11/10：選單加「排課」「主檔與紀錄」— 從管理後台移過來，sched.js、data.js）；v4.10（2026/11/9：場地停用 — 據點一段期間批次取消球敘、專項課、期制／私人課停課、可用日）；v4.9（2026/11/8：私人課程 — 包班、個人課：一次建立班級＋學員＋帳單＋收款；詳情頁加一堂、加人、退出、帳單）；v4.3（2026/11/3：待處理「沒加好友」看實際收通知的人（含家長）、遞補待付款排最前；「通知沒送到」也列未加好友而略過的重要通知）；v4.0（2026/11/2：期制班取消／未成班 → 移班可選專項課，差額不處理；發布資訊分區收合＋已過期）；v3.3（2026/10/28：修正改期、撤銷改期、刪除建錯的班級）；前版 v2.3（2026/10/26）
  * v3.8（2026/10/31）：選單「課程」「球敘」合成「課表」（timetable.js：依日期／依據點／期制班＋狀態篩選）；舊清單網址仍可開
  * 行政客服：今日、待處理、課程、球敘、學員、知識庫（讀「客服知識庫」試算表＋文件中心；v4.41 加內部規則分頁）、排課、主檔與紀錄（v4.12）
  * 社群行銷：發布資訊（報名連結＋來源碼）、來源成效
@@ -546,16 +546,21 @@
       btn('等回覆…', 'qWait', { k: x.k, t: x.d.title }, 'ghost') + btn('已處理', 'qDone', { k: x.k }, 'ghost');
     return '<div class="qi">' + html + (bar ? '<div class="qm">' + bar + '</div>' : '') + '</div>';
   }
-  function qGroups(list, inWait) {
+  // v4.52（Imperfect 12/1：待處理介面要可以 toggle）：每一類可展開／收合，上方「全部展開／全部收合」；
+  //   用共用的 ui.groups（管理後台待處理同一套），開合記在這台裝置（每個分頁各記各的）；第一次只展開第一類；tab=all 全部攤開
+  function qGroups(list, inWait, key, forceOpen) {
     const order = [];
     const by = {};
     list.forEach((x) => { if (!by[x.d.id]) { by[x.d.id] = []; order.push(x.d); } by[x.d.id].push(x); });
-    return order.map((d) => {
+    const groups = order.map((d) => {
       const xs = by[d.id];
-      return '<section class="qg grp" data-q="' + d.id + '"><div class="qg-h grp-h"><h2>' + esc(d.title) + '</h2><span class="cnt">' + xs.length + '</span><span class="sp"></span>' + (d.bulk && !inWait ? btn(d.bulk.label, d.bulk.act, {}, '') : '') + '</div>' +
-        (d.hint ? '<div class="qg-hint">' + esc(d.hint) + '</div>' : '') +
-        '<div class="card list">' + xs.slice(0, 60).map((x) => qItem(x, inWait)).join('') + (xs.length > 60 ? '<div class="empty">另有 ' + (xs.length - 60) + ' 件…</div>' : '') + '</div></section>';
-    }).join('');
+      return {
+        id: d.id, title: d.title, count: xs.length, hint: d.hint,
+        right: d.bulk && !inWait ? btn(d.bulk.label, d.bulk.act, {}, '') : '',
+        body: () => '<section class="qg" data-q="' + d.id + '"><div class="card list">' + xs.slice(0, 60).map((x) => qItem(x, inWait)).join('') + (xs.length > 60 ? '<div class="empty">另有 ' + (xs.length - 60) + ' 件…</div>' : '') + '</div></section>',
+      };
+    });
+    return ui.groups(groups, {}, { key: 'queue:' + (key || 'x'), menu: false, forceOpen: !!forceOpen });
   }
 
   const Queue = {
@@ -570,13 +575,13 @@
         '<div class="qsum">' + (B.today.length ? '今天還有 <b class="bad-t">' + B.today.length + ' 件</b>要處理' : '今天要處理的都做完了 🎉') + '・這週 ' + (B.week.length + B.later.length) + '・等回覆 ' + B.wait.length + '</div>' +
         '<div class="chips qtabs">' + tabBtn('today', '今天', B.today.length, B.today.length ? 'hot' : '') + tabBtn('week', '這週', B.week.length + B.later.length) + tabBtn('wait', '等回覆', B.wait.length) + '</div>';
       let body = '';
-      if (tab === 'today') body = B.today.length ? '<p class="qg-hint" style="margin:4px 2px 10px">會影響學員或明後天的場次，今天要處理掉</p>' + qGroups(B.today) : card(ui.empty('今天要處理的都做完了', '「這週」還有 ' + (B.week.length + B.later.length) + ' 件可以慢慢處理'));
+      if (tab === 'today') body = B.today.length ? '<p class="qg-hint" style="margin:4px 2px 10px">會影響學員或明後天的場次，今天要處理掉</p>' + qGroups(B.today, false, 'today') : card(ui.empty('今天要處理的都做完了', '「這週」還有 ' + (B.week.length + B.later.length) + ' 件可以慢慢處理'));
       if (tab === 'week') {
-        body = (B.week.length ? qGroups(B.week) : card(ui.empty('這週沒有要處理的', ''))) +
-          (B.later.length ? '<details class="qlater"><summary>不急的（' + B.later.length + '）：候補、招生跟進、日誌提醒</summary>' + qGroups(B.later) + '</details>' : '');
+        body = (B.week.length ? qGroups(B.week, false, 'week') : card(ui.empty('這週沒有要處理的', ''))) +
+          (B.later.length ? '<details class="qlater"><summary>不急的（' + B.later.length + '）：候補、招生跟進、日誌提醒</summary>' + qGroups(B.later, false, 'later') + '</details>' : '');
       }
-      if (tab === 'all') body = qGroups(B.today.concat(B.week, B.later)) + (B.wait.length ? qGroups(B.wait, true) : '');
-      if (tab === 'wait') body = B.wait.length ? '<p class="qg-hint" style="margin:4px 2px 10px">已經聯絡過、在等對方；到了提醒時間會回到「今天」</p>' + qGroups(B.wait, true) : card(ui.empty('沒有在等回覆的', '處理到一半在等對方時，按那一件的「等回覆…」'));
+      if (tab === 'all') body = qGroups(B.today.concat(B.week, B.later), false, 'all', true) + (B.wait.length ? qGroups(B.wait, true, 'all', true) : '');
+      if (tab === 'wait') body = B.wait.length ? '<p class="qg-hint" style="margin:4px 2px 10px">已經聯絡過、在等對方；到了提醒時間會回到「今天」</p>' + qGroups(B.wait, true, 'wait') : card(ui.empty('沒有在等回覆的', '處理到一半在等對方時，按那一件的「等回覆…」'));
       const errs = B.err.length ? '<div class="note bad">有 ' + B.err.length + ' 類清單讀取失敗：' + esc(B.err.map((x) => x.d.title).join('、')) + '</div>' : '';
       return head + errs + body +
         '<div class="qtools">' + btn('新增異常事件', 'incNew', {}, 'ghost', 'plus') + btn('新增任務', 'taskNew', {}, 'ghost', 'plus') + '</div>';
