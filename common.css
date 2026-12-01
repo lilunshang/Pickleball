@@ -1049,3 +1049,8 @@ details.fsub>.fsec-b{padding:0 0 4px 15px}
   .mc-vr b{display:none}
   .tt-calbar{gap:8px}
 }
+/* v4.50：排課看板已過的日期（只能查看） */
+.sb-tbl .sb-cell.past,.sb-cell.past{cursor:pointer}
+.sb-cell.past.sb-empty{cursor:default;border-style:dotted;opacity:.6}
+.sb-cell.past.gone{opacity:.45}
+.sb-cell.past.gone .nm{text-decoration:line-through}

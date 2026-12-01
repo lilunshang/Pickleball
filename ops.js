@@ -821,7 +821,8 @@
       acts.push(ui.btn('未成班（取消這堂）', 'classAct', { id: id, a: '未成班' }, 'bad' + (x.pending ? '" disabled title="剛變更過，請稍後再操作' : '')));
     }
     if (x.st === '確定開課' && can && !classStarted(x)) acts.push(ui.btn('取消開課', 'classAct', { id: id, a: '取消開課' }, 'bad' + (x.pending ? '" disabled title="剛變更過，請稍後再操作' : ''))); // v3.5
-    if (['籌備中', '確定開課'].indexOf(x.st) >= 0) acts.push(ui.btn('後台報名', 'sigNew', { type: '課程', target: id }, '', 'plus'));
+    // v4.50（12/1）：專項課上課當天狀態是「進行中」，報名開到開課時間（11/18 規則）→ 也要能後台報名
+    if (['籌備中', '確定開課', '進行中'].indexOf(x.st) >= 0) acts.push(ui.btn('後台報名', 'sigNew', { type: '課程', target: id }, '', 'plus'));
     acts.push(ui.btn('報名連結', 'copyLink', { type: '課程', id: id }, 'ghost', 'link'));
     if (ses) acts.push(ui.btn('場次', 'openSes', { id: ses['場次ID'] }, 'ghost'));
     if (can) acts.push(ui.btn('編輯', 'classEdit', { id: id }, 'ghost'));

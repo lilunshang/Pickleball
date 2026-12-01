@@ -20,7 +20,7 @@
   const { esc, str, split, num, money, today, addDays, fmtD, day, wd, sum, uniq, byKey, ui, m } = PB;
   const A = PB.acts;
   const T = '2_排課草稿';
-  const S = { month: '', venue: '', placing: '', tray: 'spec', pending: {}, saving: false, timer: null, flash: '', view: (() => { try { return localStorage.getItem('pb.sbView') || 'cal'; } catch (e) { return 'cal'; } })(), calDay: '' };
+  const S = { month: '', venue: '', placing: '', tray: 'spec', pending: {}, saving: false, timer: null, flash: '', view: (() => { try { return localStorage.getItem('pb.sbView') || 'cal'; } catch (e) { return 'cal'; } })(), calDay: '', mdCache: {} };
   const WEEK = '一二三四五六日';
   // v3.6：球敘類型改讀 0_球敘類型（啟用的，依排序）；表還沒建時用舊的 4 種
   const LEGACY_GAME_TYPES = [['不限', '一般球敘'], ['新手場', '新手場'], ['分級', '分級球敘'], ['DUPR', 'DUPR 球敘']];
@@ -37,7 +37,12 @@
   const key = (slot, d, court) => slot + '|' + d + '|' + court;
   const mins = (t) => { const x = str(t).match(/(\d{1,2}):(\d{2})/); if (!x) return 0; const v = +x[1] * 60 + +x[2]; return v === 23 * 60 + 59 ? 1440 : v; };
   const overlap = (s1, e1, s2, e2) => mins(s1) < mins(e2) && mins(s2) < mins(e1);
-  const monthsAhead = () => { const out = []; let y = +today().slice(0, 4); let mo = +today().slice(5, 7); for (let i = 0; i < 4; i++) { out.push(y + '-' + ('0' + mo).slice(-2)); mo += 1; if (mo > 12) { mo = 1; y += 1; } } return out; };
+  const shiftMonth = (ym, n) => { let y = +ym.slice(0, 4); let mo = +ym.slice(5, 7) + n; while (mo > 12) { mo -= 12; y += 1; } while (mo < 1) { mo += 12; y -= 1; } return y + '-' + ('0' + mo).slice(-2); };
+  const monthsAhead = () => [0, 1, 2, 3].map((i) => shiftMonth(today().slice(0, 7), i));
+  // v4.50（12/1 Imperfect）：可以看過去的月份（前 3 個月，只能查看）
+  const PAST_MONTHS = 3;
+  const monthOpts = () => { const t = today().slice(0, 7); const out = []; for (let i = -PAST_MONTHS; i < 4; i++) out.push(shiftMonth(t, i)); if (S.month && out.indexOf(S.month) < 0) out.unshift(S.month); return out; };
+  const isPastMonth = () => !!S.month && S.month < today().slice(0, 7);
   const nextMonth = () => monthsAhead()[1];
   const venueKind = (vid) => { const v = PB.get('1_據點', vid) || {}; return str(v['據點類別']) || (/國小|國中|高中|大學|科大|學校|中學/.test(str(v['據點名稱'])) ? '學校' : '球館'); };
   const price = (vid, specId) => { const sp = PB.get('0_專項', specId) || {}; if (num(sp['球館費用']) > 0 && venueKind(vid) === '球館') return num(sp['球館費用']); const own = num(sp['費用']); if (own > 0) return own; /* v4.36：球館費用 */ const p = PB.cfg.specPrice || { 學校: 1000, 球館: 1200 }; return num(p[venueKind(vid)]) || 1000; };
@@ -66,6 +71,85 @@
   function slotDates(slot, month) {
     return (PB.ix.availBySlot[str(slot['時段ID'])] || []).filter((a) => (!month || day(a['日期']).slice(0, 7) === month) && day(a['日期']) >= today() && ['可用', '待確認'].indexOf(str(a['狀態'])) >= 0)
       .map((a) => ({ d: day(a['日期']), ok: str(a['狀態']) === '可用' })).sort((a, b) => byKey(a.d, b.d));
+  }
+  /**
+   * v4.50：這個月畫在看板上的日期。今天以後＝照舊（可用日）；今天以前也列出來（唯讀）：
+   *   那天有可用日（不含取消），或那天這個時段實際有課程場次／球敘
+   */
+  function monthDates(slot) {
+    const sid = str(slot['時段ID']);
+    const ck = S.month + '|' + sid;
+    if (S.mdCache[ck]) return S.mdCache[ck];
+    const fut = slotDates(slot, S.month);
+    let out = fut;
+    if (S.month <= today().slice(0, 7)) {
+      const seen = {};
+      (PB.ix.availBySlot[sid] || []).forEach((a) => { const d = day(a['日期']); if (d.slice(0, 7) === S.month && d < today() && str(a['狀態']) !== '取消') seen[d] = 1; });
+      PB.calDates(S.month).forEach((o) => { if (o.inMo && o.d < today() && !seen[o.d] && pastHits(slot, o.d).length) seen[o.d] = 1; });
+      out = Object.keys(seen).sort().map((d) => ({ d: d, ok: true, past: true })).concat(fut);
+    }
+    S.mdCache[ck] = out;
+    return out;
+  }
+  /** v4.50：那天這個時段（或某一面）實際有的課程場次與球敘，含已取消／改期 */
+  function pastHits(slot, d, cid) {
+    const st = str(slot['開始時間']);
+    const en = str(slot['結束時間']);
+    const courts = cid ? [cid] : split(slot['使用場地']);
+    const ses = (PB.ix.sesByDay[d] || []).filter((x) => courts.indexOf(str(x['使用場地'])) >= 0 && overlap(st, en, x['開始時間'], x['結束時間'])).map((x) => ({ ses: x }));
+    const games = (PB.ix.gameByDay[d] || []).filter((g) => !legacyDraft(g) && split(g['使用場地']).some((c) => courts.indexOf(c) >= 0) && overlap(st, en, g['開始時間'], g['結束時間'])).map((g) => ({ game: g }));
+    return ses.concat(games);
+  }
+  /** v4.50：已過日期的一格（只能查看）：{ none } 或 { course|game, gone, label, sub, id, single, open } */
+  function pastCell(slot, d, cid) {
+    const hits = pastHits(slot, d, cid);
+    const live = hits.filter((h) => (h.ses ? !sesGone(h.ses) : !gameGone(h.game)));
+    const h = live[0] || hits[0];
+    if (!h) return { none: true };
+    const gone = !live.length;
+    if (h.ses) {
+      const x = h.ses;
+      const c = PB.get('2_課程班級', x['班級']);
+      const single = m.isSingle(c);
+      const total = num(c && c['總堂數']);
+      const no = num(x['第幾堂']);
+      const coach = m.staffName(x['授課教練']);
+      const stt = str(x['場次狀態']);
+      return { course: true, single: single, gone: gone, id: 'S' + str(x['場次ID']), label: c ? str(c['課程名稱']) : '課程',
+        sub: (single ? '專項' : no ? '第 ' + no + '/' + total + ' 堂' : '期制') + (coach ? '・' + coach : '') + (stt ? '・' + stt : ''),
+        open: c ? (single ? { act: 'openClass', id: str(c['班級ID']) } : { act: 'openSes', id: str(x['場次ID']) }) : null };
+    }
+    const g = h.game;
+    const x = m.game(g);
+    return { game: true, gone: gone, id: 'G' + str(g['球敘ID']), label: gameName(g['球敘類型']), sub: gone ? '已取消' : x.st + ' ' + x.active.length + ' 人', open: { act: 'openGame', id: str(g['球敘ID']) } };
+  }
+  function pastCellHtml(slot, d, cid) {
+    const c = pastCell(slot, d, cid);
+    const cls = ['sb-cell', 'past'];
+    let nm = '—';
+    let meta = '沒有排';
+    if (c.none) cls.push('sb-empty');
+    else { cls.push('lock'); if (c.game) cls.push('gath'); if (c.gone) cls.push('gone'); nm = esc(c.label.replace('一般球敘', '球敘')); meta = esc(c.sub); }
+    return '<button class="' + cls.join(' ') + '" data-act="sbPast" data-k="' + esc(key(str(slot['時段ID']), d, cid)) + '" title="' + esc(m.courtName(cid)) + '（已過，只能查看）"><span class="nm">' + nm + '</span><span class="meta">' + meta + '</span></button>';
+  }
+  /** v4.50：已過日期各據點實際堂數（同一場跨多面只算一次） */
+  function pastStats(vs) {
+    const out = { all: { spec: 0, tpl: 0, game: 0, gone: 0 } };
+    const seenAll = {};
+    vs.forEach((v) => {
+      const vid = str(v['據點ID']);
+      const c = (out[vid] = { spec: 0, tpl: 0, game: 0, gone: 0 });
+      const seen = {};
+      venueSlots(vid).forEach((slot) => monthDates(slot).filter((o) => o.d < today()).forEach((o) => split(slot['使用場地']).forEach((cid) => {
+        const p = pastCell(slot, o.d, cid);
+        if (p.none || seen[p.id]) return;
+        seen[p.id] = 1;
+        const k = p.gone ? 'gone' : p.game ? 'game' : p.single ? 'spec' : 'tpl';
+        c[k] += 1;
+        if (!seenAll[p.id]) { seenAll[p.id] = 1; out.all[k] += 1; }
+      })));
+    });
+    return out;
   }
   /** 球面能不能放這一類（場地類型、時段用途；空白＝都可以） */
   function useOk(slot, cid, kind) {
@@ -385,6 +469,7 @@
   }
 
   function cellHtml(slot, d, cid, An) {
+    if (d < today()) return pastCellHtml(slot, d, cid); // v4.50
     const M = An.M;
     const k = key(str(slot['時段ID']), d, cid);
     const c = cellState(slot, d, cid, M);
@@ -462,7 +547,7 @@
   function tableHtml(group, An) {
     const cols = [];
     group.forEach((s) => split(s['使用場地']).forEach((cid) => cols.push({ s: s, cid: cid })));
-    const dates = uniq(group.reduce((a, s) => a.concat(slotDates(s, S.month).map((x) => x.d)), [])).sort();
+    const dates = uniq(group.reduce((a, s) => a.concat(monthDates(s).map((x) => x.d)), [])).sort();
     if (!dates.length) return '';
     const multi = group.length > 1;
     const one = !multi ? group[0] : null;
@@ -470,9 +555,9 @@
     const uses = !multi ? uniq(split(one['使用場地']).map((cid) => split((PB.get('1_據點_場地', cid) || {})['類型']).join('・'))).filter(Boolean).join('／') : '';
     const colHead = (x) => multi ? (split(x.s['使用場地']).length === 1 ? esc(m.hm(x.s['開始時間'], x.s['結束時間']).replace(/:00/g, '')) : esc(m.hm(x.s['開始時間']) + ' ' + m.courtName(x.cid))) : esc(m.courtName(x.cid));
     const rows = dates.map((d) => {
-      const pend = group.some((s) => { const o = slotDates(s, S.month).find((x) => x.d === d); return o && !o.ok; });
+      const pend = group.some((s) => { const o = monthDates(s).find((x) => x.d === d); return o && !o.ok; });
       return '<tr><th class="d"><b>' + MD(d) + '</b><small>週' + wd(d) + '</small>' + (pend ? '<span class="pend">可用日待確認</span>' : '') + '</th>' +
-        cols.map((x) => slotDates(x.s, S.month).some((o) => o.d === d) ? '<td>' + cellHtml(x.s, d, x.cid, An) + '</td>' : '<td><span class="sb-na">—</span></td>').join('') + '</tr>';
+        cols.map((x) => monthDates(x.s).some((o) => o.d === d) ? '<td>' + cellHtml(x.s, d, x.cid, An) + '</td>' : '<td><span class="sb-na">—</span></td>').join('') + '</tr>';
     }).join('');
     return '<section class="sb-tblbox"><h3>' + esc(title) + (uses ? '<small>' + esc(uses) + '</small>' : '') + '</h3><div class="sb-tblwrap"><table class="sb-tbl" style="--cols:' + cols.length + '"><thead><tr><th class="d">' + (+S.month.slice(5, 7)) + ' 月</th>' + cols.map((x) => '<th>' + colHead(x) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div></section>';
   }
@@ -487,6 +572,13 @@
       '<button class="btn sm ghost" style="width:100%;margin-top:8px" data-act="sbStats">各時段人力與衝突</button></div>' +
       '<div class="card sb-sbox"><h4>教練人力<small>本月已指定</small></h4>' + (coachRows || '<p class="mut" style="margin:0;font-size:.85rem">還沒有指定教練</p>') + '</div>' +
       '<div class="card sb-sbox"><h4>各據點進度<small>已排／可排格數</small></h4>' + prog + '</div></aside>';
+  }
+
+  /** v4.50：已過月份的側欄＝實際堂數 */
+  function pastSideHtml(P) {
+    return '<aside class="sb-side"><div class="card sb-sbox"><h4>' + esc(S.month) + ' 實際<small>全部據點</small></h4><div class="sb-kv">' +
+      '<span>專項課</span><b>' + P.all.spec + ' 堂</b><span>期制課程</span><b>' + P.all.tpl + ' 堂</b><span>球敘</span><b>' + P.all.game + ' 場</b><span>取消／改期</span><b>' + P.all.gone + '</b></div>' +
+      '<p class="mut" style="font-size:.8rem;margin:8px 0 0">已過的月份只能查看；點格子打開明細。</p></div></aside>';
   }
 
   function trayHtml() {
@@ -516,9 +608,9 @@
   const courtLetter = (cid) => { const n = str(m.courtName(cid)); const x = n.match(/([A-H]|\d+)\s*(號場|場|面)?$/); return x ? x[1] : n.slice(0, 2); };
   /** 這個據點這一天有可用日的時段 */
   function daySlots(slots, d) {
-    return slots.filter((s) => str(s['星期']) === wd(d) && slotDates(s, S.month).some((o) => o.d === d));
+    return slots.filter((s) => str(s['星期']) === wd(d) && monthDates(s).some((o) => o.d === d));
   }
-  const dayPend = (ss, d) => ss.some((s) => { const o = slotDates(s, S.month).find((x) => x.d === d); return o && !o.ok; });
+  const dayPend = (ss, d) => ss.some((s) => { const o = monthDates(s).find((x) => x.d === d); return o && !o.ok; });
   /** 這天登記不可排的人（教練、場主都在 2_教練不可排日期） */
   function dayOff(d) {
     return uniq(PB.rows('2_教練不可排日期').filter((r) => day(r['開始日期']) && day(r['開始日期']) <= d && (day(r['結束日期']) || day(r['開始日期'])) >= d).map((r) => m.staffName(r['教練']) || str(r['教練']))).filter(Boolean);
@@ -528,7 +620,12 @@
   function dayFill(ss, d, M) {
     let used = 0, all = 0;
     const dots = [];
-    ss.forEach((s) => split(s['使用場地']).forEach((cid) => { const c = cellState(s, d, cid, M); const k = dotOf(c); all += 1; if (k !== 'empty') used += 1; dots.push(k); }));
+    ss.forEach((s) => split(s['使用場地']).forEach((cid) => {
+      let k;
+      if (d < today()) { const p = pastCell(s, d, cid); k = p.none || p.gone ? 'empty' : p.game ? 'glock' : 'lock'; } // v4.50
+      else k = dotOf(cellState(s, d, cid, M));
+      all += 1; if (k !== 'empty') used += 1; dots.push(k);
+    }));
     return { used: used, all: all, dots: dots };
   }
   function calSel(slots) {
@@ -555,11 +652,11 @@
     // 點選的那一天：大格（手機主要用這裡排）
     const ss = daySlots(slots, sel);
     const off = ss.length ? dayOff(sel) : [];
-    const drafts = ss.reduce((n, s) => n + split(s['使用場地']).filter((cid) => M.D[key(str(s['時段ID']), sel, cid)]).length, 0);
+    const drafts = sel < today() ? 0 : ss.reduce((n, s) => n + split(s['使用場地']).filter((cid) => M.D[key(str(s['時段ID']), sel, cid)]).length, 0);
     const dayp = '<section class="mc-dayp"><div class="mc-sh"><b>' + fmtD(sel) + '</b><span class="mut">' + esc(m.venueName(S.venue)) + '</span>' + (dayPend(ss, sel) ? '<span class="mc-tag bad">可用日待確認</span>' : '') + (off.length ? '<span class="mc-tag">' + esc(off.join('、')) + ' 請假</span>' : '') + '<span class="sp"></span>' +
       (drafts ? ui.btn('清空這天草稿', 'sbClearDay', { v: sel }, 'sm ghost bad') : '') + '</div>' +
       (ss.length ? ss.map((s) => '<div class="mc-dslot"><b>' + esc(m.hm(s['開始時間'], s['結束時間'])) + '</b><div class="mc-dcells sb-tbl">' + split(s['使用場地']).map((cid) => '<div class="mc-dc"><span>' + esc(m.courtName(cid)) + '</span>' + cellHtml(s, sel, cid, An) + '</div>').join('') + '</div></div>').join('')
-        : '<div class="list">' + ui.empty('這天不是可用日', '沒有時段可排') + '</div>') + '</section>';
+        : '<div class="list">' + (sel < today() ? ui.empty('這天沒有排', '已過的日期只能查看') : ui.empty('這天不是可用日', '沒有時段可排')) + '</div>') + '</section>';
     return '<div class="sb-mcal">' + PB.calHead() + '<div class="mc-g">' + cells + '</div></div>' + dayp;
   }
   /** 全部據點：每天各據點已排／可排（點一下進那個據點的那一天） */
@@ -579,6 +676,9 @@
     show: () => PB.has(T),
     render(p) {
       if (!S.month) S.month = p.m || nextMonth();
+      S.mdCache = {}; // v4.50
+      const past = isPastMonth();
+      if (past) S.placing = '';
       const vs = venues();
       if (!vs.length) return '<div class="ptop"><h1>排課</h1></div>' + '<div class="card">' + ui.empty('沒有可以排課的據點', '請先在主檔設定據點、時段與可用日') + '</div>';
       if (S.venue === '*' && S.view !== 'cal') S.venue = '';
@@ -587,13 +687,17 @@
       const v = PB.get('1_據點', S.venue) || {};
       const slots = venueSlots(S.venue);
       const dirty = Object.keys(S.pending).length;
-      const head = '<div class="sb-head"><div class="ptop" style="margin-bottom:8px"><h1>排課</h1><select class="btn sm" data-input="sbMonth">' + monthsAhead().map((x) => '<option' + (x === S.month ? ' selected' : '') + '>' + x + '</option>').join('') + '</select><span class="sp"></span>' +
-        '<span class="sb-save mut">' + (S.saving ? '儲存中…' : dirty ? dirty + ' 格待儲存' : '草稿已儲存') + '</span>' +
-        viewSeg() + ui.btn(An.n ? '發布 ' + An.n + ' 格' : '發布', 'sbPublish', {}, 'pri sm') + '</div>' +
-        '<div class="sb-tabs">' + vs.map((x) => { const c = An.cnt[str(x['據點ID'])] || {}; const n = (c.spec || 0) + (c.tpl || 0) + (c.game || 0); return '<button class="chip' + (str(x['據點ID']) === S.venue ? ' on' : '') + '" data-act="sbVenue" data-v="' + esc(x['據點ID']) + '">' + esc(x['據點名稱']) + '<span class="c">' + n + '</span>' + (c.issue ? '<span class="ci">' + c.issue + '</span>' : '') + '</button>'; }).join('') + (S.view === 'cal' ? '<button class="chip' + (S.venue === '*' ? ' on' : '') + '" data-act="sbVenue" data-v="*">全部據點</button>' : '') + '</div>' +
-        '<button class="sb-strip" data-act="sbStats"><span>專項<b>' + An.spec + '</b></span><span>期制<b>' + An.tpl + '</b></span><span>球敘<b>' + An.game + '</b></span><span class="' + (An.hard ? 'bad' : An.unnamed ? 'warn' : '') + '">待處理<b>' + An.issues.length + '</b></span></button></div>';
+      const P = past ? pastStats(vs) : null; // v4.50
+      const thisMo = today().slice(0, 7);
+      const head = '<div class="sb-head"><div class="ptop" style="margin-bottom:8px"><h1>排課</h1><select class="btn sm" data-input="sbMonth">' + monthOpts().map((x) => '<option value="' + x + '"' + (x === S.month ? ' selected' : '') + '>' + x + (x < thisMo ? '（查看）' : '') + '</option>').join('') + '</select><span class="sp"></span>' +
+        (past ? '<span class="badge">已過的月份・只能查看</span>' + viewSeg() : '<span class="sb-save mut">' + (S.saving ? '儲存中…' : dirty ? dirty + ' 格待儲存' : '草稿已儲存') + '</span>' +
+        viewSeg() + ui.btn(An.n ? '發布 ' + An.n + ' 格' : '發布', 'sbPublish', {}, 'pri sm')) + '</div>' +
+        '<div class="sb-tabs">' + vs.map((x) => { const c = past ? P[str(x['據點ID'])] || {} : An.cnt[str(x['據點ID'])] || {}; const n = (c.spec || 0) + (c.tpl || 0) + (c.game || 0); return '<button class="chip' + (str(x['據點ID']) === S.venue ? ' on' : '') + '" data-act="sbVenue" data-v="' + esc(x['據點ID']) + '">' + esc(x['據點名稱']) + '<span class="c">' + n + '</span>' + (c.issue ? '<span class="ci">' + c.issue + '</span>' : '') + '</button>'; }).join('') + (S.view === 'cal' ? '<button class="chip' + (S.venue === '*' ? ' on' : '') + '" data-act="sbVenue" data-v="*">全部據點</button>' : '') + '</div>' +
+        (past ? '<div class="sb-strip"><span>專項<b>' + P.all.spec + '</b></span><span>期制<b>' + P.all.tpl + '</b></span><span>球敘<b>' + P.all.game + '</b></span><span>取消／改期<b>' + P.all.gone + '</b></span></div></div>'
+          : '<button class="sb-strip" data-act="sbStats"><span>專項<b>' + An.spec + '</b></span><span>期制<b>' + An.tpl + '</b></span><span>球敘<b>' + An.game + '</b></span><span class="' + (An.hard ? 'bad' : An.unnamed ? 'warn' : '') + '">待處理<b>' + An.issues.length + '</b></span></button></div>');
+      const side = past ? pastSideHtml(P) : sideHtml(An, vs);
 
-      if (S.venue === '*') return '<div class="sb">' + head + '<div class="sb-grid"><div class="sb-board">' + calAllHtml(vs, An) + '</div>' + sideHtml(An, vs) + '</div></div>';
+      if (S.venue === '*') return '<div class="sb">' + head + '<div class="sb-grid"><div class="sb-board">' + calAllHtml(vs, An) + '</div>' + side + '</div></div>';
       const tm = venueTerms(S.venue);
       const kind = venueKind(S.venue);
       const courts = uniq(slots.reduce((a, s) => a.concat(split(s['使用場地'])), []));
@@ -604,23 +708,35 @@
       let card = '<div class="sb-vcard card"><div class="sb-vhead"><div><h2>' + esc(v['據點名稱']) + '</h2><div class="meta">' + esc([kind, str(v['區域']), str(v['地點']), courts.length + ' 面'].filter(Boolean).join('｜')) + '</div></div>' +
         '<div class="prices">' + (tm.rent ? pbox(tm.rent, tm.rentL) : '') + pbox(money(specPrices[0] || price(S.venue)), '專項／人／堂' + (specPrices.length > 1 ? '（部分 ' + money(specPrices[specPrices.length - 1]) + '）' : '')) + (tm.share ? pbox(tm.share, '球敘分潤 我方／合作方') : '') + '</div></div>' +
         '<div class="sb-vbody"><div class="sb-counts">' +
-        '<span class="sb-k k-spec">專項 ' + (c.spec || 0) + '</span><span class="sb-k k-tpl">期制 ' + (c.tpl || 0) + ' 格</span><span class="sb-k k-game">球敘 ' + (c.game || 0) + '</span><span class="sb-k k-empty">空 ' + (c.empty || 0) + '</span><span class="sb-k k-lock">鎖定 ' + (c.lock || 0) + '</span>' + (c.issue ? '<span class="sb-k k-bad">待處理 ' + c.issue + '</span>' : '') + '</div>';
-      if (c.legacy) card += '<div class="note">這個月有 ' + c.legacy + ' 場沒人報名的舊球敘草稿（格子顯示為空）。發布時，有排草稿的據點，這些舊草稿會一起取消；要辦球敘請在格子排「球敘」。</div>';
+        (past ? (() => { const q = P[S.venue] || {}; return '<span class="sb-k k-spec">專項 ' + (q.spec || 0) + ' 堂</span><span class="sb-k k-tpl">期制 ' + (q.tpl || 0) + ' 堂</span><span class="sb-k k-game">球敘 ' + (q.game || 0) + ' 場</span><span class="sb-k k-lock">取消／改期 ' + (q.gone || 0) + '</span>'; })()
+          : '<span class="sb-k k-spec">專項 ' + (c.spec || 0) + '</span><span class="sb-k k-tpl">期制 ' + (c.tpl || 0) + ' 格</span><span class="sb-k k-game">球敘 ' + (c.game || 0) + '</span><span class="sb-k k-empty">空 ' + (c.empty || 0) + '</span><span class="sb-k k-lock">鎖定 ' + (c.lock || 0) + '</span>' + (c.issue ? '<span class="sb-k k-bad">待處理 ' + c.issue + '</span>' : '')) + '</div>';
+      if (past) card += '<div class="note">' + esc(S.month) + ' 已經過了，這裡只能查看當時實際的課程與球敘；點格子可以打開明細。</div>';
+      if (c.legacy && !past) card += '<div class="note">這個月有 ' + c.legacy + ' 場沒人報名的舊球敘草稿（格子顯示為空）。發布時，有排草稿的據點，這些舊草稿會一起取消；要辦球敘請在格子排「球敘」。</div>';
       if (str(v['注意事項'])) card += '<div class="note">' + esc(v['注意事項']) + '</div>';
       const tables = tableGroups(slots).map((g) => tableHtml(g, An)).join('');
-      if (!tables) card += ui.empty(S.month + ' 沒有可用日', '請先在主檔「時段」產生並確認可用日');
+      if (!tables) card += past ? ui.empty(S.month + ' 這個據點沒有排課紀錄', '') : ui.empty(S.month + ' 沒有可用日', '請先在主檔「時段」產生並確認可用日');
       else card += S.view === 'cal' ? calHtml(slots, An) : '<div class="sb-tables">' + tables + '</div>'; // v4.44
-      card += '<div class="sb-legend"><span><i class="lg lg-new"></i>專項</span><span><i class="lg lg-tpl"></i>期制課程</span><span><i class="lg lg-resv"></i>期制預訂（後續堂次）</span><span><i class="lg lg-game"></i>球敘</span><span><i class="lg lg-empty"></i>空</span><span><i class="lg lg-glock"></i>球敘已發布／有人報名</span><span><i class="lg lg-lock"></i>已有課程</span><span><i class="lg lg-bad"></i>待處理</span></div>';
-      if (vIssues.length) card += '<div class="sb-todo"><h4>待處理 ' + vIssues.length + '</h4>' + vIssues.map((i) => '<button class="sb-todoi' + (i.soft ? ' soft' : '') + '" data-act="sbTodo" data-k="' + esc(i.k) + '">' + (i.soft ? '' : '<b>衝突　</b>') + esc(i.t) + '</button>').join('') + '</div>';
+      if (past) card += '<div class="sb-legend"><span><i class="lg lg-lock"></i>課程</span><span><i class="lg lg-glock"></i>球敘</span><span><i class="lg lg-empty"></i>沒有排</span><span>刪除線＝已取消／改期</span></div>';
+      else card += '<div class="sb-legend"><span><i class="lg lg-new"></i>專項</span><span><i class="lg lg-tpl"></i>期制課程</span><span><i class="lg lg-resv"></i>期制預訂（後續堂次）</span><span><i class="lg lg-game"></i>球敘</span><span><i class="lg lg-empty"></i>空</span><span><i class="lg lg-glock"></i>球敘已發布／有人報名</span><span><i class="lg lg-lock"></i>已有課程</span><span><i class="lg lg-bad"></i>待處理</span></div>';
+      if (vIssues.length && !past) card += '<div class="sb-todo"><h4>待處理 ' + vIssues.length + '</h4>' + vIssues.map((i) => '<button class="sb-todoi' + (i.soft ? ' soft' : '') + '" data-act="sbTodo" data-k="' + esc(i.k) + '">' + (i.soft ? '' : '<b>衝突　</b>') + esc(i.t) + '</button>').join('') + '</div>';
       card += '</div></div>';
-      return '<div class="sb' + (S.placing ? ' placing' : '') + '">' + head + '<div class="sb-grid"><div class="sb-board">' + card + '</div>' + sideHtml(An, vs) + '</div>' + trayHtml() + '</div>';
+      return '<div class="sb' + (S.placing ? ' placing' : '') + (past ? ' sb-past' : '') + '">' + head + '<div class="sb-grid"><div class="sb-board">' + card + '</div>' + side + '</div>' + (past ? '' : trayHtml()) + '</div>';
     },
     after() { S.flash = ''; },
   };
   PB.schedScreen = Sched;
   window.addEventListener('beforeunload', (e) => { if (Object.keys(S.pending).length) { e.preventDefault(); e.returnValue = ''; } });
 
-  PB.inputs.sbMonth = (val) => { flush(); S.month = val; PB.render(); };
+  PB.inputs.sbMonth = (val) => { flush(); S.month = val; S.calDay = ''; if (isPastMonth()) S.placing = ''; PB.render(); };
+  // v4.50：已過的格子只能查看 → 有場次／球敘就打開明細
+  A.sbPast = (d) => {
+    const [slotId, dd, court] = d.k.split('|');
+    const slot = PB.get('1_據點_時段', slotId);
+    if (!slot) return;
+    const c = pastCell(slot, dd, court);
+    if (c.open && typeof A[c.open.act] === 'function') return A[c.open.act]({ id: c.open.id });
+    ui.toast(fmtD(dd) + ' 已經過了，只能查看');
+  };
   A.sbVenue = (d) => { S.venue = d.v; PB.render(); document.getElementById('main').scrollTop = 0; };
   // v4.44：月曆
   A.sbView = (d) => { S.view = d.v; try { localStorage.setItem('pb.sbView', d.v); } catch (e) { /* 無痕模式 */ } PB.render(); };
