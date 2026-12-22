@@ -90,7 +90,7 @@ details.chk ul{margin:6px 0 0;padding-left:18px;font-size:.86rem}
     <div class="row">
       <div class="fld"><label for="pf">平台</label><select id="pf"></select></div>
       <div class="fld"><label for="fm">形式</label><select id="fm"></select></div>
-      <div class="fld"><label for="by">發文者代號（選填）</label><input id="by" placeholder="例：lance" maxlength="16" autocomplete="off"></div>
+      <div class="fld"><label for="by">發文者代號（選填）</label><input id="by" placeholder="例：lance" maxlength="15" autocomplete="off"></div>
     </div>
     <div class="code" id="code"></div>
     <p class="mut small" style="margin:6px 0 0">複製的報名連結都會帶這個來源碼，公司可以看出哪篇貼文帶來多少報名。同一篇貼文裡的每一場用同一個來源碼。</p>
@@ -153,7 +153,7 @@ details.chk ul{margin:6px 0 0;padding-left:18px;font-size:.86rem}
   function fillSelect(el, obj, val) {
     el.innerHTML = Object.keys(obj).map(function (k) { return '<option value="' + k + '"' + (k === val ? ' selected' : '') + '>' + obj[k] + '</option>'; }).join('');
   }
-  var cleanBy = function (s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16); };
+  var cleanBy = function (s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 15); }; // v4.108：來源碼全長不超過 30（後端上限）
   function srcCode() { var by = cleanBy($('by').value); return $('pf').value + '_' + $('fm').value + '_' + todayMD() + (by ? '_' + by : ''); }
   function showCode() {
     $('code').innerHTML = '來源碼：<b>' + esc(srcCode()) + '</b>';
